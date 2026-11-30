@@ -2,6 +2,7 @@ package board
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -93,6 +94,39 @@ func draftReason(c work.Item) string {
 		return "draft: no tasks"
 	}
 	return "draft: " + strings.Join(missing, ", ") + " missing"
+}
+
+// StageLine renders where an agent's loop on a Change is (see the review-stages spec): the stages in
+// order with the done ones marked ✓ and the current one ● after its round, or, when that is wider
+// than width, a symbol per stage followed by the current one. A stopped stage and handoff have one
+// line for every width.
+func StageLine(s work.Stage, width int) string {
+	current := s.Name
+	if s.Round > 0 {
+		current += fmt.Sprintf(" %d", s.Round)
+	}
+	switch {
+	case s.Name == "handoff":
+		return "✓ ready to merge"
+	case s.Stopped:
+		return "■ stopped in " + current
+	}
+	at := slices.Index(work.Stages, s.Name)
+	full, short := make([]string, len(work.Stages)), ""
+	for i, name := range work.Stages {
+		switch {
+		case i < at:
+			full[i], short = name+" ✓", short+"✓"
+		case i == at:
+			full[i], short = current+" ●", short+"●"
+		default:
+			full[i], short = name, short+"○"
+		}
+	}
+	if line := strings.Join(full, " › "); lipgloss.Width(line) <= width {
+		return line
+	}
+	return short + " " + current
 }
 
 // progressBar renders done/total as width cells, the filled ones in fill and the empty ones faint,
