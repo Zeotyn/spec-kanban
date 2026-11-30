@@ -19,10 +19,10 @@ const maxLoads = 4
 // workspaces without one and leaves workspaces alone whose Project fails to load. It returns
 // herdr's error when it cannot list workspaces or panes, else the joined load and report errors.
 // detect accepts a Project directory (a Source's Detect). waiting returns the Changes of a loaded
-// Project that wait for the user, given herdr's agents from one agent list per pass (nil when that
-// failed).
+// Project that wait for the user and the stages that hold, given herdr's agents from one agent list
+// per pass (nil when that failed).
 func Sync(run herdr.Runner, detect func(dir string) bool, load func(project string) ([]work.Item, error),
-	waiting func(project string, agents []start.Agent, changes []work.Item) map[string]bool) error {
+	waiting func(project string, agents []start.Agent, changes []work.Item) (map[string]bool, map[string]work.Stage)) error {
 	var workspaces struct {
 		Result struct {
 			Workspaces []struct {
@@ -69,6 +69,7 @@ func Sync(run herdr.Runner, detect func(dir string) bool, load func(project stri
 	type result struct {
 		changes []work.Item
 		waiting map[string]bool
+		stages  map[string]work.Stage
 		err     error
 	}
 	results := map[string]*result{}
@@ -86,7 +87,7 @@ func Sync(run herdr.Runner, detect func(dir string) bool, load func(project stri
 			slots <- struct{}{}
 			defer func() { <-slots }()
 			if r.changes, r.err = load(proj); r.err == nil {
-				r.waiting = waiting(proj, agents, r.changes)
+				r.waiting, r.stages = waiting(proj, agents, r.changes)
 			}
 		}()
 	}
@@ -101,17 +102,25 @@ func Sync(run herdr.Runner, detect func(dir string) bool, load func(project stri
 	for _, w := range workspaces.Result.Workspaces {
 		args := []string{"workspace", "report-metadata", w.ID, "--source", "spec-kanban"}
 		if proj := shown[w.ID]; proj == "" {
-			args = append(args, "--clear-token", "kanban_change", "--clear-token", "kanban")
+			args = append(args, "--clear-token", "kanban_change", "--clear-token", "kanban_stage", "--clear-token", "kanban")
 		} else if r := results[proj]; r.err != nil {
 			continue // keep the last summary through a transient failure
-		} else if change, phases := Summary(r.changes, r.waiting); change == "" {
-			args = append(args, "--clear-token", "kanban_change", "--token", "kanban="+phases)
 		} else {
-			args = append(args, "--token", "kanban_change="+change, "--token", "kanban="+phases)
+			change, phases := Summary(r.changes, r.waiting)
+			args = append(args, token("kanban_change", change)...)
+			args = append(append(args, token("kanban_stage", Stage(r.changes, r.stages))...), "--token", "kanban="+phases)
 		}
 		if _, err := run(args...); err != nil {
 			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// token returns the arguments that report value as token, or clear it when value is "".
+func token(name, value string) []string {
+	if value == "" {
+		return []string{"--clear-token", name}
+	}
+	return []string{"--token", name + "=" + value}
 }

@@ -222,6 +222,70 @@ func ReadMarks(dir, project string) map[string]string {
 	return got
 }
 
+// stages is where the stages of project's Changes live, one file per Change.
+func stages(dir, project string) string { return filepath.Join(dir, "stages", hash(project)) }
+
+// WriteStage records that change of project is in stage name, one of work.Stages, replacing its
+// earlier stage. The round follows that earlier stage: a review is one more after a fix or a
+// handoff (a resumed agent reviews again), the same after a review and round 1 otherwise; fix and
+// handoff keep the round;
+// implement has none.
+func WriteStage(dir, project, change, name string) error {
+	if dir == "" {
+		return errors.New("cache: no directory")
+	}
+	if !slices.Contains(work.Stages, name) {
+		return fmt.Errorf("cache: unknown stage %q", name)
+	}
+	prev := ReadStages(dir, project)[change]
+	s := work.Stage{Name: name, Round: prev.Round}
+	switch {
+	case name == "implement":
+		s.Round = 0
+	case name == "review" && (prev.Name == "fix" || prev.Name == "handoff"):
+		s.Round++
+	case name == "review" && prev.Name != "review":
+		s.Round = 1
+	}
+	data, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	return writeAtomic(stages(dir, project), change, data)
+}
+
+// ClearStage removes the stage of change of project, if any.
+func ClearStage(dir, project, change string) {
+	if dir != "" {
+		_ = os.Remove(filepath.Join(stages(dir, project), change))
+	}
+}
+
+// ReadStages returns the stages of project's Changes, skipping unreadable files and unknown stages;
+// nil when there are none.
+func ReadStages(dir, project string) map[string]work.Stage {
+	if dir == "" {
+		return nil
+	}
+	entries, err := os.ReadDir(stages(dir, project))
+	if err != nil {
+		return nil
+	}
+	var got map[string]work.Stage
+	for _, e := range entries {
+		var s work.Stage
+		data, err := os.ReadFile(filepath.Join(stages(dir, project), e.Name()))
+		if err != nil || json.Unmarshal(data, &s) != nil || !slices.Contains(work.Stages, s.Name) {
+			continue
+		}
+		if got == nil {
+			got = map[string]work.Stage{}
+		}
+		got[e.Name()] = s
+	}
+	return got
+}
+
 // Wave is the record of a wave: a group of a Project's Changes merged on branch wave-<Number> by a
 // coordinator agent, see the waves spec.
 type Wave struct {

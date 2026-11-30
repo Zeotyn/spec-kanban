@@ -12,8 +12,8 @@ Board
   / n/N        filter by name, next/previous match     
   esc          clear the filter, else marks, else close
   r/o          reload, sort by name, date, default     
-  ?            this help                               
-  q            close                                   
+  ?/q          this help, close                        
+  ✓●○ ■        stage done, current, to come; stopped   
                                                        
 Filter prompt                                          
   enter/esc    keep/clear the filter                   

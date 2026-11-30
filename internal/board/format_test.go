@@ -151,3 +151,29 @@ func TestMatches(t *testing.T) {
 		}
 	}
 }
+
+func TestStageLine(t *testing.T) {
+	review2 := work.Stage{Name: "review", Round: 2}
+	for _, c := range []struct {
+		stage work.Stage
+		width int
+		want  string
+	}{
+		{review2, 40, "implement ✓ › review 2 ● › fix › handoff"},
+		{review2, 39, "✓●○○ review 2"},
+		{review2, 0, "✓●○○ review 2"},
+		{work.Stage{Name: "implement"}, 40, "implement ● › review › fix › handoff"},
+		{work.Stage{Name: "implement"}, 20, "●○○○ implement"},
+		{work.Stage{Name: "fix", Round: 1}, 42, "implement ✓ › review ✓ › fix 1 ● › handoff"},
+		{work.Stage{Name: "fix", Round: 1}, 41, "✓✓●○ fix 1"},
+		{work.Stage{Name: "fix"}, 40, "implement ✓ › review ✓ › fix ● › handoff"},
+		{work.Stage{Name: "review", Round: 2, Stopped: true}, 40, "■ stopped in review 2"},
+		{work.Stage{Name: "implement", Stopped: true}, 10, "■ stopped in implement"},
+		{work.Stage{Name: "handoff", Round: 2}, 40, "✓ ready to merge"},
+		{work.Stage{Name: "handoff"}, 0, "✓ ready to merge"},
+	} {
+		if got := StageLine(c.stage, c.width); got != c.want {
+			t.Errorf("StageLine(%+v, %d) = %q, want %q", c.stage, c.width, got, c.want)
+		}
+	}
+}

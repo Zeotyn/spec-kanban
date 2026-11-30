@@ -151,3 +151,12 @@ func TestSentence(t *testing.T) {
 		}
 	}
 }
+
+func TestStageSentence(t *testing.T) {
+	const self = "'/Users/me/Library/Application Support/herdr/kanban'"
+	want := "Run " + self + " stage " + change + " implement when you start implementing, " + self + " stage " + change + " review before each review round and " +
+		self + " stage " + change + " fix before fixing what a review found."
+	if got := StageSentence("/Users/me/Library/Application Support/herdr/kanban", change); got != want {
+		t.Errorf("StageSentence\n got %q\nwant %q", got, want)
+	}
+}

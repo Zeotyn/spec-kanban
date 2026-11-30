@@ -67,11 +67,15 @@ func (m Model) cardAt(x, y int) (col, card int, ok bool) {
 	if off > 0 {
 		top++ // ↑ n more
 	}
-	card = off + (y-top)/m.cardLines()
-	if y < top || card >= min(len(m.cols[col]), off+m.visible()) {
-		return 0, 0, false
+	for card = off; card < min(len(m.cols[col]), off+m.visible()); card++ {
+		if y < top {
+			break
+		}
+		if top += m.cardLines(m.cols[col][card]); y < top {
+			return col, card, true
+		}
 	}
-	return col, card, true
+	return 0, 0, false
 }
 
 // hit is a footer action: a click on the cells [x0, x1) presses key.

@@ -313,7 +313,7 @@ func waveStart(t *testing.T, existing bool) {
 	if len(spawned) != 7 || spawned[0] != "wave-member" || spawned[1] != w.Project || spawned[2] != "1" || spawned[3] != "c4-foo" || spawned[4] != "w4:p1" || spawned[5] != "codex" {
 		t.Fatalf("spawned %q", spawned)
 	}
-	if p := spawned[6]; !strings.HasPrefix(p, "/opsx:apply c4-foo If you cannot continue without a human, run ") ||
+	if p := spawned[6]; !strings.HasPrefix(p, "/opsx:apply c4-foo Run ") || !strings.Contains(p, " stage c4-foo fix before fixing what a review found. If you cannot continue without a human, run ") ||
 		!strings.HasSuffix(p, " escalate c4-foo \"<what you need>\" and end your turn. Do not archive c4-foo: the coordinator of wave 1 merges and archives it.") {
 		t.Errorf("member prompt %q", p)
 	}
@@ -328,6 +328,11 @@ func TestWaveMember(t *testing.T) {
 	var calls []string
 	run := func(args ...string) ([]byte, error) {
 		calls = append(calls, strings.Join(args, " "))
+		if args[0] == "agent" && args[1] == "prompt" {
+			if got, _ := cache.ReadMain(cache.UserDir(), w.Project, "c4-foo"); got != w.Coordinator {
+				t.Error("the Main record must exist before the prompt: kanban stage finds the Project through it")
+			}
+		}
 		if args[0] == "agent" && args[1] == "get" {
 			return nil, errors.New("agent_not_found") // the agent went away: watching ends
 		}
@@ -338,8 +343,14 @@ func TestWaveMember(t *testing.T) {
 	if err := cache.WriteWave(cache.UserDir(), w); err != nil {
 		t.Fatal(err)
 	}
+	if err := cache.WriteStage(cache.UserDir(), w.Project, "c4-foo", "fix"); err != nil {
+		t.Fatal(err)
+	}
 	if err := waveMember(w.Project, 1, "c4-foo", "w4:p1", "claude", "/opsx:apply c4-foo", noPane(run)); err != nil {
 		t.Fatal(err)
+	}
+	if got := cache.ReadStages(cache.UserDir(), w.Project); got != nil {
+		t.Errorf("a member's start must clear its stage, got %v", got)
 	}
 	if want := []string{"agent start c4-foo --kind claude --pane w4:p1 --timeout 60000", "agent prompt c4-foo /opsx:apply c4-foo", "agent get c4-foo", "agent get c4-foo"}; !reflect.DeepEqual(calls, want) {
 		t.Errorf("want no focus, then the watcher\n got %q\nwant %q", calls, want)

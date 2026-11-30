@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Stage record
-The plugin SHALL keep at most one stage per Project and Change in its state directory, with its name and round. The names SHALL be `implement`, `review`, `fix` and `handoff`, in this order. The round SHALL be 1 for the first `review` and grow by 1 with each `review` recorded after a `fix`; `fix` SHALL keep the round of the review before it, and `implement` SHALL have no round. Losing the state directory SHALL only lose the stages.
+The plugin SHALL keep at most one stage per Project and Change in its state directory, with its name and round. The names SHALL be `implement`, `review`, `fix` and `handoff`, in this order. The round SHALL be 1 for the first `review` and grow by 1 with each `review` recorded after a `fix` or, for a resumed agent, after `handoff`; `fix` SHALL keep the round of the review before it, and `implement` SHALL have no round. Losing the state directory SHALL only lose the stages.
 
 #### Scenario: Review loop
 - **WHEN** the agent of `m17-review-stages` reports `implement`, `review`, `fix` and `review` in this order

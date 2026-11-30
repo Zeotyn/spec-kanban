@@ -70,3 +70,23 @@ func TestSummary(t *testing.T) {
 		})
 	}
 }
+
+func TestStage(t *testing.T) {
+	day := func(d int) time.Time { return time.Date(2026, 10, d, 0, 0, 0, 0, time.UTC) }
+	changes := []work.Item{{Name: "old", Modified: day(1)}, {Name: "new", Modified: day(2)}, {Name: "gone", Phase: work.Archived, Modified: day(3)}}
+	for _, c := range []struct {
+		name   string
+		stages map[string]work.Stage
+		want   string
+	}{
+		{"most recent in review", map[string]work.Stage{"new": {Name: "review", Round: 2}, "old": {Name: "fix"}}, "✓●○○ review 2"},
+		{"stopped", map[string]work.Stage{"new": {Name: "review", Round: 2, Stopped: true}}, "■ stopped in review 2"},
+		{"handed off", map[string]work.Stage{"new": {Name: "handoff", Round: 2}}, "✓ ready to merge"},
+		{"only an older Change has one", map[string]work.Stage{"old": {Name: "fix"}, "gone": {Name: "handoff"}}, ""},
+		{"none", nil, ""},
+	} {
+		if got := Stage(changes, c.stages); got != c.want {
+			t.Errorf("%s: Stage = %q, want %q", c.name, got, c.want)
+		}
+	}
+}

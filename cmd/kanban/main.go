@@ -65,6 +65,8 @@ Usage:
                     (internal, spawned by the Board)
   kanban escalate <change> <reason>
                     Ask the Main agent for a human's help with <change> (run by the Change's agent)
+  kanban stage <change> implement|review|fix
+                    Record the stage the agent of <change> is in (run by the Change's agent)
   kanban tell <pane> <title> <text>
                     Submit text to the Main agent in pane once its input line is empty, else show title
                     as a notification unless it is empty (internal, spawned by escalate and wave)
@@ -133,6 +135,17 @@ func main() {
 		var cwd string
 		if cwd, err = os.Getwd(); err == nil {
 			err = escalate(os.Args[2], os.Args[3:], cwd, os.Stdout, herdr.Exec, detect, sourceFor, gitCLI)
+		}
+	case "stage":
+		if len(os.Args) != 4 {
+			fmt.Fprintf(os.Stderr, "kanban: stage needs a change name and a stage\n\n%s", usage)
+			os.Exit(2)
+		}
+		cfg, _ := config.Load(config.Dir(herdr.Exec)) // only the Source preference matters here
+		detect, sourceFor := sources(cfg)
+		var cwd string
+		if cwd, err = os.Getwd(); err == nil {
+			err = stage(os.Args[2], os.Args[3], cwd, detect, sourceFor, gitCLI)
 		}
 	case "tell":
 		if len(os.Args) != 5 {
@@ -329,20 +342,22 @@ func age(d time.Duration) string {
 }
 
 // lookup returns the Board's agent lookup: the names of proj's Running agents, and the Changes
-// whose attention marker in user still holds for those agents and the Items cached in dir.
-func lookup(proj, dir, user string, run, git herdr.Runner) func() (running, waiting map[string]bool, err error) {
-	return func() (map[string]bool, map[string]bool, error) {
-		agents, err := start.Running(proj, run, git) // nil on error: only Handoff markers hold
+// whose attention marker and the stages in user that still hold for those agents and the Items
+// cached in dir.
+func lookup(proj, dir, user string, run, git herdr.Runner) func() (running, waiting map[string]bool, stages map[string]work.Stage, err error) {
+	return func() (map[string]bool, map[string]bool, map[string]work.Stage, error) {
+		agents, err := start.Running(proj, run, git) // nil on error: only Handoff markers hold, stages are current
 		names := map[string]bool{}
 		for name := range agents {
 			names[name] = true
 		}
-		return names, start.Waiting(cache.ReadMarks(user, proj), agents, cache.Read(dir, proj)), err
+		items := cache.Read(dir, proj)
+		return names, start.Waiting(cache.ReadMarks(user, proj), agents, items), start.Stages(cache.ReadStages(user, proj), agents, items), err
 	}
 }
 
-// boardPrompt is the prompt of a Start from the Board: what kanban start sends, then the sentence
-// that tells the agent how to escalate with the plugin binary self. A non-nil text (S's line)
+// boardPrompt is the prompt of a Start from the Board: what kanban start sends, then the sentences
+// that tell the agent how to report its stage and how to escalate with the plugin binary self. A non-nil text (S's line)
 // replaces the configured prompt when one is set, else the instructions; blank, it means the
 // Source's prompt alone.
 func boardPrompt(cfg config.Config, src work.Source, proj, change, kind, self string, text *string) string {
@@ -354,7 +369,7 @@ func boardPrompt(cfg config.Config, src work.Source, proj, change, kind, self st
 			cfg.Prompt = t
 		}
 	}
-	return cfg.PromptFor(change, src.Prompt(proj, kind)) + " " + start.Sentence(self, change)
+	return cfg.PromptFor(change, src.Prompt(proj, kind)) + " " + start.StageSentence(self, change) + " " + start.Sentence(self, change)
 }
 
 // startText is what S's line holds for change: the configured prompt for it, else the instructions.
@@ -409,8 +424,10 @@ func fail(run herdr.Runner, step, proj, change string, err error) {
 	run("notification", "show", "spec-kanban: "+step+" failed", "--body", err.Error()+"\n\nDetails: kanban failures")
 }
 
-// launch runs start.Launch and reports a failure with fail. A Start from the Board is then watched.
+// launch prepares the agent's first reports, runs start.Launch and reports a failure with fail. A
+// Start from the Board is then watched.
 func launch(change, pane, tab, kind, prompt string, run herdr.Runner) error {
+	reportable(os.Getenv("KANBAN_PROJECT"), change, os.Getenv("KANBAN_MAIN_PANE"))
 	if err := start.Launch(change, kind, prompt, pane, tab, run); err != nil {
 		fail(run, "start", os.Getenv("KANBAN_PROJECT"), change, err)
 		return err
@@ -443,7 +460,19 @@ func watch(proj, change, mainPane, base string, resumed bool, run herdr.Runner) 
 		Escalated: func() bool { return cache.ReadMarks(user, proj)[change] == "escalation" },
 		Mark:      marker(proj, change, run, detect, sourceFor, gitCLI),
 		Clear:     func() { cache.ClearMark(user, proj, change) },
+		HandedOff: func() { _ = cache.WriteStage(user, proj, change, "handoff") }, // a lost stage only hides the line
 	}, run, git)
+}
+
+// reportable clears the stage of change of proj and records its Main pane before its agent starts,
+// which may run kanban stage at once: that finds proj through the Main record. Only for the Board
+// (proj set); watch records the Main pane again for a resume.
+func reportable(proj, change, mainPane string) {
+	if proj != "" {
+		user := cache.UserDir()
+		cache.ClearStage(user, proj, change)
+		_ = cache.WriteMain(user, proj, change, mainPane) // a lost record only puts the stage in the worktree
+	}
 }
 
 // runCommand runs start.Launch with command and reports a failure with fail; nothing watches the agent.
@@ -473,25 +502,11 @@ func resumeChange(change, pane, tab string, run herdr.Runner) error {
 // record for change, else cwd's checkout.
 func escalate(change string, reason []string, cwd string, stdout io.Writer, run herdr.Runner,
 	detect func(string) bool, sourceFor func(string) work.Source, git func(string) herdr.Runner) error {
-	checkout := project.Find(cwd, detect)
-	if checkout == "" {
-		return fmt.Errorf("no OpenSpec or Spec Kit project at or above %s", cwd)
-	}
-	dir, user, proj, mainPane := cache.Dir(), cache.UserDir(), checkout, ""
-	for _, p := range checkouts(checkout, git(checkout)) {
-		if pane, ok := cache.ReadMain(user, p, change); ok {
-			proj, mainPane = p, pane
-			break
-		}
-	}
-	src := sourceFor(proj)
-	open, err := src.Open(proj)
+	checkout, proj, mainPane, err := owner(change, cwd, detect, sourceFor, git)
 	if err != nil {
 		return err
 	}
-	if !slices.Contains(open, change) {
-		return fmt.Errorf("%q is not an open change of %s", change, filepath.Base(proj))
-	}
+	dir, user, src := cache.Dir(), cache.UserDir(), sourceFor(proj)
 	progress := ""
 	changes, _ := loader(dir, proj, src, git(proj))() // without Progress the prompt only leaves it out
 	for _, c := range changes {
@@ -519,6 +534,44 @@ func escalate(change string, reason []string, cwd string, stdout io.Writer, run 
 	}
 	_ = refresh(dir, run, detect, sourceFor, git) // the sidebar shows the marker without waiting for a herdr event
 	return nil
+}
+
+// owner returns the checkout at or above cwd that the agent of change works in, the Project of
+// change and its Main pane: the first of the checkout and its git repository's checkouts that holds
+// a Main record for change, else the checkout without one. It fails when change is not open there.
+func owner(change, cwd string, detect func(string) bool, sourceFor func(string) work.Source, git func(string) herdr.Runner) (checkout, proj, mainPane string, err error) {
+	checkout = project.Find(cwd, detect)
+	if checkout == "" {
+		return "", "", "", fmt.Errorf("no OpenSpec or Spec Kit project at or above %s", cwd)
+	}
+	proj = checkout
+	for _, p := range checkouts(checkout, git(checkout)) {
+		if pane, ok := cache.ReadMain(cache.UserDir(), p, change); ok {
+			proj, mainPane = p, pane
+			break
+		}
+	}
+	open, err := sourceFor(proj).Open(proj)
+	if err != nil {
+		return "", "", "", err
+	}
+	if !slices.Contains(open, change) {
+		return "", "", "", fmt.Errorf("%q is not an open change of %s", change, filepath.Base(proj))
+	}
+	return checkout, proj, mainPane, nil
+}
+
+// stage records that the agent of change, working in cwd, is in stage name: implement, review or
+// fix. The Project is the one escalate tells.
+func stage(change, name, cwd string, detect func(string) bool, sourceFor func(string) work.Source, git func(string) herdr.Runner) error {
+	if name == "handoff" || !slices.Contains(work.Stages, name) {
+		return fmt.Errorf("unknown stage %q: report implement, review or fix", name)
+	}
+	_, proj, _, err := owner(change, cwd, detect, sourceFor, git)
+	if err != nil {
+		return err
+	}
+	return cache.WriteStage(cache.UserDir(), proj, change, name)
 }
 
 // queuedNote is what a subcommand prints when it handed its prompt to a detached kanban tell.
@@ -603,18 +656,28 @@ func refresh(dir string, run herdr.Runner, detect func(string) bool, sourceFor f
 }
 
 // syncWaiting returns the Changes of proj whose attention marker in user still holds for herdr's
-// agents (nil when agent list failed) and proj's Items.
-func syncWaiting(user string, git func(proj string) herdr.Runner) func(string, []start.Agent, []work.Item) map[string]bool {
-	return func(proj string, agents []start.Agent, changes []work.Item) map[string]bool {
-		marks := cache.ReadMarks(user, proj)
-		var in map[string]string // nil: only Handoff markers hold
-		for _, why := range marks {
-			if why != "handoff" && agents != nil { // InProject runs git: only when a marker needs it
-				in = start.InProject(agents, proj, git(proj))
-				break
+// agents (nil when agent list failed) and proj's Items, and the stages in user that hold for them.
+// A Change's stage is looked up in proj, then in the other checkouts of its git repository, where
+// the Board's Project records it for an agent in a worktree.
+func syncWaiting(user string, git func(proj string) herdr.Runner) func(string, []start.Agent, []work.Item) (map[string]bool, map[string]work.Stage) {
+	return func(proj string, agents []start.Agent, changes []work.Item) (map[string]bool, map[string]work.Stage) {
+		marks, stages := cache.ReadMarks(user, proj), map[string]work.Stage{}
+		for _, p := range checkouts(proj, git(proj)) {
+			for change, s := range cache.ReadStages(user, p) {
+				if _, ok := stages[change]; !ok {
+					stages[change] = s
+				}
 			}
 		}
-		return start.Waiting(marks, in, changes)
+		var in map[string]string // nil: only Handoff markers hold, stages are current
+		needed := len(stages) > 0
+		for _, why := range marks {
+			needed = needed || why != "handoff"
+		}
+		if needed && agents != nil { // InProject runs git: only when a marker or a stage needs it
+			in = start.InProject(agents, proj, git(proj))
+		}
+		return start.Waiting(marks, in, changes), start.Stages(stages, in, changes)
 	}
 }
 

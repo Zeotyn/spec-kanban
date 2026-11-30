@@ -410,6 +410,22 @@ func Waiting(marks, agents map[string]string, items []work.Item) map[string]bool
 	return got
 }
 
+// Stages returns the stages in recs (Change → recorded stage) that hold, given the Project's agents
+// (InProject, nil when herdr could not be asked) and its Items: those of open Changes, stopped when
+// the Change's agent is not among agents, except at handoff and when herdr could not be asked.
+func Stages(recs map[string]work.Stage, agents map[string]string, items []work.Item) map[string]work.Stage {
+	got := map[string]work.Stage{}
+	for change, s := range recs {
+		if !slices.ContainsFunc(items, func(it work.Item) bool { return it.Name == change && it.Phase != work.Archived }) {
+			continue
+		}
+		_, present := agents[herdr.AgentName(change)]
+		s.Stopped = agents != nil && !present && s.Name != "handoff"
+		got[change] = s
+	}
+	return got
+}
+
 // dirs returns project and the paths of checkouts, the directories its agents work in.
 func dirs(project string, checkouts []worktree.Checkout) []string {
 	d := []string{project}

@@ -87,6 +87,14 @@ func Sentence(self, change string) string {
 	return "If you cannot continue without a human, run " + quote(self) + " escalate " + change + ` "<what you need>" and end your turn.`
 }
 
+// StageSentence is what a Start from the Board puts before Sentence: how the agent of change reports
+// its stage with the plugin binary self.
+func StageSentence(self, change string) string {
+	run := quote(self) + " stage " + change
+	return "Run " + run + " implement when you start implementing, " + run + " review before each review round and " +
+		run + " fix before fixing what a review found."
+}
+
 // quote single-quotes s for the shell unless it is plain.
 func quote(s string) string {
 	if plain.MatchString(s) {

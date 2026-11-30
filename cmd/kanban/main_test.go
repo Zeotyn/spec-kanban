@@ -220,9 +220,20 @@ func TestLaunchWatches(t *testing.T) {
 	if err := cache.WriteMark(dir, proj, "m1-board-view", "handoff"); err != nil { // left over from an earlier run
 		t.Fatal(err)
 	}
+	if err := cache.WriteStage(dir, proj, "m1-board-view", "fix"); err != nil {
+		t.Fatal(err)
+	}
 	var calls []string
 	run := func(args ...string) ([]byte, error) {
 		calls = append(calls, strings.Join(args, " "))
+		if args[0] == "agent" && args[1] == "start" && cache.ReadStages(dir, proj) != nil {
+			t.Error("New Start: the stage must be cleared before the agent starts, which may report one at once")
+		}
+		if args[0] == "agent" && args[1] == "prompt" {
+			if got, _ := cache.ReadMain(dir, proj, "m1-board-view"); got != "w1:p9" {
+				t.Error("the Main record must exist before the prompt: kanban stage finds the Project through it")
+			}
+		}
 		if args[0] == "agent" && args[1] == "get" {
 			return nil, errors.New("agent_not_found") // the agent went away: watching ends
 		}
@@ -349,6 +360,9 @@ func TestResumeRecordedSession(t *testing.T) {
 			if err := cache.WriteMark(dir, tt.proj, "m1-board-view", "escalation"); err != nil {
 				t.Fatal(err)
 			}
+			if err := cache.WriteStage(dir, tt.proj, "m1-board-view", "review"); err != nil {
+				t.Fatal(err)
+			}
 			var calls []string
 			run := func(args ...string) ([]byte, error) {
 				calls = append(calls, strings.Join(args, " "))
@@ -373,6 +387,9 @@ func TestResumeRecordedSession(t *testing.T) {
 			}
 			if (cache.ReadMarks(dir, tt.proj) != nil) == tt.watched {
 				t.Errorf("marker kept: %v, want %v", tt.watched, !tt.watched)
+			}
+			if got := cache.ReadStages(dir, tt.proj)["m1-board-view"]; got != (work.Stage{Name: "review", Round: 1}) {
+				t.Errorf("a resume must keep the stage, got %v", got)
 			}
 		})
 	}
@@ -532,7 +549,9 @@ func TestLacking(t *testing.T) {
 func TestBoardPrompt(t *testing.T) {
 	const self = "/opt/herdr/plugins/spec-kanban/kanban"
 	sentence := func(change string) string {
-		return " If you cannot continue without a human, run " + self + " escalate " + change + ` "<what you need>" and end your turn.`
+		return " Run " + self + " stage " + change + " implement when you start implementing, " + self + " stage " + change + " review before each review round and " +
+			self + " stage " + change + " fix before fixing what a review found." +
+			" If you cannot continue without a human, run " + self + " escalate " + change + ` "<what you need>" and end your turn.`
 	}
 	sk := t.TempDir()
 	tests := []struct {
@@ -734,6 +753,68 @@ func TestEscalate(t *testing.T) {
 	})
 }
 
+func TestStage(t *testing.T) {
+	raw := t.TempDir() // git names it as created; on macOS /var is a symlink to /private/var
+	root, err := filepath.EvalSymlinks(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proj, wt := filepath.Join(root, "proj"), filepath.Join(root, "wt")
+	mkdirs(t, proj, "openspec/changes/m1-board-view")
+	mkdirs(t, wt, "openspec/changes/m1-board-view")
+	const change = "m1-board-view"
+	detect, _ := sources(config.Config{})
+	cli := func(string) herdr.Runner {
+		return func(args ...string) ([]byte, error) { return []byte(`{"changes":[{"name":"m1-board-view"}]}`), nil }
+	}
+	sourceFor := func(string) work.Source { return openspec.New(cli) }
+	git := func(string) herdr.Runner {
+		return func(args ...string) ([]byte, error) {
+			if args[0] == "rev-parse" {
+				return []byte("\n"), nil
+			}
+			return []byte("worktree " + filepath.Join(raw, "proj") + "\nbranch refs/heads/main\n\nworktree " + filepath.Join(raw, "wt") + "\nbranch refs/heads/" + change + "\n"), nil
+		}
+	}
+	t.Run("Agent in a worktree", func(t *testing.T) {
+		user := userDir(t)
+		if err := cache.WriteMain(user, proj, change, "w1:p9"); err != nil {
+			t.Fatal(err)
+		}
+		if err := stage(change, "review", filepath.Join(wt, "openspec"), detect, sourceFor, git); err != nil {
+			t.Fatal(err)
+		}
+		if got := cache.ReadStages(user, proj); !reflect.DeepEqual(got, map[string]work.Stage{change: {Name: "review", Round: 1}}) {
+			t.Errorf("stages of the Board's Project %v, want review 1", got)
+		}
+		if got := cache.ReadMarks(user, proj); got != nil {
+			t.Errorf("the attention marker must stay alone, got %v", got)
+		}
+	})
+	t.Run("Without a Main record", func(t *testing.T) {
+		user := userDir(t)
+		if err := stage(change, "implement", wt, detect, sourceFor, git); err != nil {
+			t.Fatal(err)
+		}
+		if got := cache.ReadStages(user, wt); !reflect.DeepEqual(got, map[string]work.Stage{change: {Name: "implement"}}) {
+			t.Errorf("stages of the checkout %v, want implement", got)
+		}
+	})
+	for _, tt := range []struct{ name, change, stage, want string }{
+		{"Unknown stage", change, "test", "implement, review or fix"},
+		{"Handoff is not reported", change, "handoff", "implement, review or fix"},
+		{"Unknown Change", "m1-bord-view", "review", "m1-bord-view"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			user := userDir(t)
+			err := stage(tt.change, tt.stage, proj, detect, sourceFor, git)
+			if err == nil || !strings.Contains(err.Error(), tt.want) || cache.ReadStages(user, proj) != nil {
+				t.Errorf("want an error naming %q and nothing recorded, got %v", tt.want, err)
+			}
+		})
+	}
+}
+
 func TestLookup(t *testing.T) {
 	proj, dir, user := "/x/proj", t.TempDir(), t.TempDir()
 	for change, why := range map[string]string{"m1-escalated": "escalation", "m2-stalled": "stall", "m3-handed-off": "handoff", "m4-archived": "handoff"} {
@@ -741,19 +822,27 @@ func TestLookup(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := cache.Write(dir, proj, []work.Item{{Name: "m3-handed-off", Phase: work.Review}, {Name: "m4-archived", Phase: work.Archived}}); err != nil {
+	if err := cache.Write(dir, proj, []work.Item{{Name: "m3-handed-off", Phase: work.Review}, {Name: "m4-archived", Phase: work.Archived},
+		{Name: "m1-escalated", Phase: work.InProgress}, {Name: "m5-gone", Phase: work.InProgress}}); err != nil {
 		t.Fatal(err)
+	}
+	for change, name := range map[string]string{"m1-escalated": "review", "m3-handed-off": "handoff", "m4-archived": "handoff", "m5-gone": "fix"} {
+		if err := cache.WriteStage(user, proj, change, name); err != nil {
+			t.Fatal(err)
+		}
 	}
 	list := `{"result":{"agents":[{"name":"m1-escalated","cwd":"/x/proj","agent_status":"idle"},{"name":"m2-stalled","cwd":"/x/proj","agent_status":"working"}]}}`
 	run := func(...string) ([]byte, error) { return []byte(list), nil }
-	running, waiting, err := lookup(proj, dir, user, run, noGit)()
+	running, waiting, stages, err := lookup(proj, dir, user, run, noGit)()
 	if err != nil || !reflect.DeepEqual(running, map[string]bool{"m1-escalated": true, "m2-stalled": true}) ||
-		!reflect.DeepEqual(waiting, map[string]bool{"m1-escalated": true, "m3-handed-off": true}) {
-		t.Errorf("got %v, %v, %v", running, waiting, err)
+		!reflect.DeepEqual(waiting, map[string]bool{"m1-escalated": true, "m3-handed-off": true}) ||
+		!reflect.DeepEqual(stages, map[string]work.Stage{"m1-escalated": {Name: "review", Round: 1}, "m3-handed-off": {Name: "handoff"}, "m5-gone": {Name: "fix", Stopped: true}}) {
+		t.Errorf("got %v, %v, %v, %v", running, waiting, stages, err)
 	}
 	fail := func(...string) ([]byte, error) { return nil, errors.New("herdr not running") }
-	if _, waiting, err := lookup(proj, dir, user, fail, noGit)(); err == nil || !reflect.DeepEqual(waiting, map[string]bool{"m3-handed-off": true}) {
-		t.Errorf("herdr unavailable: want only the Handoff marker and the error, got %v, %v", waiting, err)
+	if _, waiting, stages, err := lookup(proj, dir, user, fail, noGit)(); err == nil || !reflect.DeepEqual(waiting, map[string]bool{"m3-handed-off": true}) ||
+		stages["m5-gone"] != (work.Stage{Name: "fix"}) {
+		t.Errorf("herdr unavailable: want only the Handoff marker, current stages and the error, got %v, %v, %v", waiting, stages, err)
 	}
 }
 
@@ -766,11 +855,48 @@ func TestSyncWaiting(t *testing.T) {
 	}
 	items := []work.Item{{Name: "m1-escalated", Phase: work.InProgress}, {Name: "m3-handed-off", Phase: work.Review}}
 	waiting := syncWaiting(user, func(string) herdr.Runner { return noGit })
-	if got := waiting("/x/proj", []start.Agent{{Name: "m1-escalated", Cwd: "/x/proj", Status: "idle"}}, items); len(got) != 2 {
+	if got, _ := waiting("/x/proj", []start.Agent{{Name: "m1-escalated", Cwd: "/x/proj", Status: "idle"}}, items); len(got) != 2 {
 		t.Errorf("want both waiting, got %v", got)
 	}
-	if got := waiting("/x/proj", nil, items); !reflect.DeepEqual(got, map[string]bool{"m3-handed-off": true}) {
+	if got, _ := waiting("/x/proj", nil, items); !reflect.DeepEqual(got, map[string]bool{"m3-handed-off": true}) {
 		t.Errorf("agent list failed: want only the Handoff marker, got %v", got)
+	}
+}
+
+// TestSyncStages: a worktree workspace shows the stage the Board's Project recorded.
+func TestSyncStages(t *testing.T) {
+	raw := t.TempDir() // git names it as created; on macOS /var is a symlink to /private/var
+	root, err := filepath.EvalSymlinks(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proj, wt, user := filepath.Join(root, "proj"), filepath.Join(root, "wt"), t.TempDir()
+	mkdirs(t, proj, "openspec/changes")
+	mkdirs(t, wt, "openspec/changes")
+	git := func(string) herdr.Runner {
+		return func(args ...string) ([]byte, error) {
+			if args[0] == "rev-parse" {
+				return []byte("\n"), nil
+			}
+			return []byte("worktree " + filepath.Join(raw, "proj") + "\nbranch refs/heads/main\n\nworktree " + filepath.Join(raw, "wt") + "\nbranch refs/heads/m17\n"), nil
+		}
+	}
+	for _, s := range []struct{ proj, change, name string }{{proj, "m17", "review"}, {proj, "m17", "fix"}, {proj, "m17", "review"}, {wt, "m9", "implement"}, {proj, "m9", "fix"}} {
+		if err := cache.WriteStage(user, s.proj, s.change, s.name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	items := []work.Item{{Name: "m17", Phase: work.Review}, {Name: "m9", Phase: work.InProgress}}
+	waiting := syncWaiting(user, git)
+	working := []start.Agent{{Name: "m17", Cwd: wt, Status: "working"}, {Name: "m9", Cwd: wt, Status: "idle"}}
+	if _, got := waiting(wt, working, items); !reflect.DeepEqual(got, map[string]work.Stage{"m17": {Name: "review", Round: 2}, "m9": {Name: "implement"}}) {
+		t.Errorf("want the Board's review 2 and the workspace's own record first, got %v", got)
+	}
+	if _, got := waiting(wt, []start.Agent{}, items); !reflect.DeepEqual(got, map[string]work.Stage{"m17": {Name: "review", Round: 2, Stopped: true}, "m9": {Name: "implement", Stopped: true}}) {
+		t.Errorf("agents gone: want stopped, got %v", got)
+	}
+	if _, got := waiting(wt, nil, items); got["m17"] != (work.Stage{Name: "review", Round: 2}) {
+		t.Errorf("agent list failed: want current, got %v", got)
 	}
 }
 
@@ -796,12 +922,12 @@ func TestEscalateUsage(t *testing.T) {
 		main()
 		return
 	}
-	for _, args := range []string{"escalate|m1-board-view", "escalate|m1-board-view| "} {
+	for _, args := range []string{"escalate|m1-board-view", "escalate|m1-board-view| ", "stage|m1-board-view", "stage|m1-board-view|review|fix"} {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestEscalateUsage$")
 		cmd.Env = append(os.Environ(), "KANBAN_TEST_ARGS="+args)
 		out, err := cmd.CombinedOutput()
 		var exit *exec.ExitError
-		if !errors.As(err, &exit) || exit.ExitCode() != 2 || !strings.Contains(string(out), "kanban escalate <change> <reason>") {
+		if !errors.As(err, &exit) || exit.ExitCode() != 2 || !strings.Contains(string(out), "kanban stage <change> implement|review|fix") {
 			t.Errorf("%q: want exit 2 with the usage, got %v: %s", args, err, out)
 		}
 	}

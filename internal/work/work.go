@@ -40,6 +40,17 @@ type Item struct {
 	Dir        string            `json:"dir,omitempty"`        // Project directory of the checkout the Item is read from; "" for the Project
 }
 
+// Stages are the stages of an agent's loop on a Change, in order; see the review-stages spec.
+var Stages = []string{"implement", "review", "fix", "handoff"}
+
+// Stage is where an agent's loop on a Change is: one of Stages and its round, 0 for none. Stopped
+// says its agent went away before the Handoff; readers decide it, it is not recorded.
+type Stage struct {
+	Name    string `json:"stage"`
+	Round   int    `json:"round,omitempty"`
+	Stopped bool   `json:"-"`
+}
+
 // Sort is the order of the open columns.
 type Sort int
 

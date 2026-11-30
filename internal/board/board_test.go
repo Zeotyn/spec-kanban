@@ -190,6 +190,49 @@ func TestViews(t *testing.T) {
 	golden(t, "board-running", keys(send(board(t, 120, 30, fixture), running), "3").View())
 	waiting := agentsMsg{running: running.running, waiting: map[string]bool{"m1-board-view": true}}
 	golden(t, "board-waiting", keys(send(board(t, 120, 30, fixture), waiting), "3").View())
+	golden(t, "board-stages", send(board(t, 120, 30, fixture), staged).View())
+	golden(t, "board-stages-wide", send(board(t, 220, 30, fixture), staged).View())
+}
+
+// staged reports stages for Changes in three columns: current, stopped and handed off, and one for
+// an archived Change, which shows none.
+var staged = agentsMsg{stages: map[string]work.Stage{
+	"m1-board-view": {Name: "review", Round: 2}, "m1-phase-derivation": {Name: "fix", Round: 1, Stopped: true},
+	"m0-spike-agent-start": {Name: "handoff", Round: 1}, "m0-plugin-skeleton": {Name: "implement"}}}
+
+func TestStageLineOnCards(t *testing.T) {
+	v := send(board(t, 120, 30, fixture), staged).View()
+	for _, want := range []string{"✓●○○ review 2", "■ stopped in fix 1", "✓ ready to merge"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("want %q on a Card:\n%s", want, v)
+		}
+	}
+	if strings.Contains(v, "implement") {
+		t.Errorf("an archived Card shows no stage:\n%s", v)
+	}
+	if wide := send(board(t, 220, 30, fixture), staged).View(); !strings.Contains(wide, "implement ✓ › review 2 ● › fix › handoff") {
+		t.Errorf("a wide Card shows the full line:\n%s", wide)
+	}
+	if got := send(send(board(t, 120, 30, fixture), staged), agentsMsg{}).View(); strings.Contains(got, "review 2") {
+		t.Errorf("a lookup without stages removes the line:\n%s", got)
+	}
+}
+
+func TestStagesKeepSelectionVisible(t *testing.T) {
+	m := keys(board(t, 120, 14+5, tall(12)), "2", "j") // two Cards fit, the second selected
+	m = send(m, agentsMsg{stages: map[string]work.Stage{"change-00": {Name: "review", Round: 1}}})
+	if !strings.Contains(m.View(), "change-01") {
+		t.Errorf("the selected Card must stay in view once a stage line makes Cards taller:\n%s", m.View())
+	}
+}
+
+func TestStagedCardsFit(t *testing.T) {
+	for _, h := range []int{14, 30, 12} { // bordered with one Card, bordered, borderless
+		m := send(board(t, 120, h, tall(12)), agentsMsg{stages: map[string]work.Stage{"change-00": {Name: "review", Round: 1}, "change-01": {Name: "fix", Round: 1}}})
+		if lines := strings.Count(m.View(), "\n") + 1; lines > h || !strings.Contains(m.View(), "↓") {
+			t.Errorf("%d rows: the column must keep its ↓ marker within the height, got %d lines:\n%s", h, lines, m.View())
+		}
+	}
 }
 
 // tall is a Ready column of n Cards.
@@ -522,14 +565,14 @@ func run(m Model, cmd tea.Cmd) Model {
 }
 
 // agents is a lookup reporting the given Changes as running and counting its calls.
-func agents(calls *int, names ...string) func() (map[string]bool, map[string]bool, error) {
-	return func() (map[string]bool, map[string]bool, error) {
+func agents(calls *int, names ...string) func() (map[string]bool, map[string]bool, map[string]work.Stage, error) {
+	return func() (map[string]bool, map[string]bool, map[string]work.Stage, error) {
 		*calls++
 		running := map[string]bool{}
 		for _, n := range names {
 			running[n] = true
 		}
-		return running, nil, nil
+		return running, nil, nil, nil
 	}
 }
 
@@ -546,8 +589,8 @@ func TestAttentionMarker(t *testing.T) {
 	t.Run("Agent works again", func(t *testing.T) {
 		waits := true
 		m := board(t, 120, 30, fixture)
-		m.agents = func() (map[string]bool, map[string]bool, error) {
-			return map[string]bool{"m1-board-view": true}, map[string]bool{"m1-board-view": waits}, nil
+		m.agents = func() (map[string]bool, map[string]bool, map[string]work.Stage, error) {
+			return map[string]bool{"m1-board-view": true}, map[string]bool{"m1-board-view": waits}, nil, nil
 		}
 		m = run(m, m.lookup())
 		if !strings.Contains(m.View(), "⚑ m1-board-view") {
@@ -583,9 +626,9 @@ func TestAttentionMarker(t *testing.T) {
 	t.Run("Handoff without a cache", func(t *testing.T) {
 		calls := 0
 		m := New("/x/proj", docs("/x/proj"), func() ([]work.Item, error) { return fixture, nil }, func() time.Time { return now }, nil,
-			func() (map[string]bool, map[string]bool, error) {
+			func() (map[string]bool, map[string]bool, map[string]work.Stage, error) {
 				calls++ // the first lookup ran before the load cached the Items
-				return nil, map[string]bool{"m0-spike-agent-start": calls > 1}, nil
+				return nil, map[string]bool{"m0-spike-agent-start": calls > 1}, nil, nil
 			}, nil, nil, nil, nil, nil, [columns]bool{}, "", "test", Wave{})
 		m = send(m, tea.WindowSizeMsg{Width: 120, Height: 30})
 		cmds := m.Init()().(tea.BatchMsg) // load, lookup
@@ -697,8 +740,8 @@ func TestStartFails(t *testing.T) {
 func TestStartFailsLooksUpAgents(t *testing.T) {
 	m := keys(board(t, 120, 30, fixture), "2")
 	starter(&m, errors.New("prompt not sent"))
-	m.agents = func() (map[string]bool, map[string]bool, error) {
-		return map[string]bool{"m1-board-view": true}, nil, nil
+	m.agents = func() (map[string]bool, map[string]bool, map[string]work.Stage, error) {
+		return map[string]bool{"m1-board-view": true}, nil, nil, nil
 	}
 	m, cmd := pressKey(m, "s")
 	_, cmd = m.Update(cmd())
@@ -885,7 +928,7 @@ func TestVerifyArchive(t *testing.T) {
 func TestVerifyBusy(t *testing.T) {
 	m := keys(board(t, 120, 30, fixture), "4")
 	actor(&m, errors.New("m0-spike-agent-start is working: wait until it is idle"), "")
-	m.agents = func() (map[string]bool, map[string]bool, error) { return nil, nil, nil }
+	m.agents = func() (map[string]bool, map[string]bool, map[string]work.Stage, error) { return nil, nil, nil, nil }
 	m, cmd := pressKey(m, "v")
 	next, cmd := m.Update(cmd())
 	if m = next.(Model); !strings.HasSuffix(m.View(), "\nm0-spike-agent-start is working: wait until it is idle") {
@@ -1203,7 +1246,7 @@ func TestHelp(t *testing.T) {
 	if len(lines) > 30 || !strings.HasPrefix(lines[0], "╭") || !strings.HasPrefix(lines[1], "│"+helpTitle) || !strings.HasPrefix(lines[len(lines)-1], "╰") {
 		t.Errorf("help in a 120x30 popup must be framed and fit:\n%s", framed)
 	}
-	for _, g := range []string{"│Board", "│Filter prompt", "│Details"} {
+	for _, g := range []string{"│Board", "│Filter prompt", "│Details", "stopped"} {
 		if !strings.Contains(framed, g) {
 			t.Errorf("help lacks group %q", g)
 		}

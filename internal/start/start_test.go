@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zeotyn/spec-kanban/internal/herdr"
 	"github.com/zeotyn/spec-kanban/internal/source/openspec"
 	"github.com/zeotyn/spec-kanban/internal/work"
 )
@@ -1016,5 +1017,44 @@ func TestStartAgent(t *testing.T) {
 				t.Errorf("waited %v, want %v", waited, tt.waited)
 			}
 		})
+	}
+}
+
+func TestStages(t *testing.T) {
+	open := []work.Item{{Name: change, Phase: work.Review}}
+	review := work.Stage{Name: "review", Round: 2}
+	handoff := work.Stage{Name: "handoff", Round: 2}
+	tests := []struct {
+		name   string
+		rec    work.Stage
+		agents map[string]string
+		items  []work.Item
+		want   *work.Stage // nil: not shown
+	}{
+		{"Agent at work", review, map[string]string{change: "working"}, open, &review},
+		{"Agent idle", review, map[string]string{change: "idle"}, open, &review},
+		{"Agent tab closed", review, map[string]string{"other": "idle"}, open, &work.Stage{Name: "review", Round: 2, Stopped: true}},
+		{"herdr unavailable", review, nil, open, &review},
+		{"Handed off without an agent", handoff, map[string]string{}, open, &handoff},
+		{"Archived", handoff, nil, []work.Item{{Name: change, Phase: work.Archived}}, nil},
+		{"Change gone", review, map[string]string{change: "working"}, []work.Item{{Name: "other"}}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Stages(map[string]work.Stage{change: tt.rec}, tt.agents, tt.items)
+			s, ok := got[change]
+			if ok != (tt.want != nil) || ok && s != *tt.want || len(got) > 1 {
+				t.Errorf("Stages = %v, want %v", got, tt.want)
+			}
+		})
+	}
+	long := "update-a-change-from-its-base-branch" // its agent has a shortened name
+	recs := map[string]work.Stage{long: {Name: "fix", Round: 1}}
+	items := []work.Item{{Name: long, Phase: work.Archived}, {Name: long, Phase: work.InProgress}} // archived under the same name
+	if got := Stages(recs, map[string]string{herdr.AgentName(long): "working"}, items); got[long] != (work.Stage{Name: "fix", Round: 1}) {
+		t.Errorf("agent under its shortened name: want current, got %v", got)
+	}
+	if got := Stages(nil, nil, open); len(got) != 0 {
+		t.Errorf("no records: got %v", got)
 	}
 }
