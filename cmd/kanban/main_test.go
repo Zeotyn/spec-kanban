@@ -850,11 +850,48 @@ func TestSyncWaiting(t *testing.T) {
 	}
 	items := []work.Item{{Name: "m1-escalated", Phase: work.InProgress}, {Name: "m3-handed-off", Phase: work.Review}}
 	waiting := syncWaiting(user, func(string) herdr.Runner { return noGit })
-	if got := waiting("/x/proj", []start.Agent{{Name: "m1-escalated", Cwd: "/x/proj", Status: "idle"}}, items); len(got) != 2 {
+	if got, _ := waiting("/x/proj", []start.Agent{{Name: "m1-escalated", Cwd: "/x/proj", Status: "idle"}}, items); len(got) != 2 {
 		t.Errorf("want both waiting, got %v", got)
 	}
-	if got := waiting("/x/proj", nil, items); !reflect.DeepEqual(got, map[string]bool{"m3-handed-off": true}) {
+	if got, _ := waiting("/x/proj", nil, items); !reflect.DeepEqual(got, map[string]bool{"m3-handed-off": true}) {
 		t.Errorf("agent list failed: want only the Handoff marker, got %v", got)
+	}
+}
+
+// TestSyncStages: a worktree workspace shows the stage the Board's Project recorded.
+func TestSyncStages(t *testing.T) {
+	raw := t.TempDir() // git names it as created; on macOS /var is a symlink to /private/var
+	root, err := filepath.EvalSymlinks(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proj, wt, user := filepath.Join(root, "proj"), filepath.Join(root, "wt"), t.TempDir()
+	mkdirs(t, proj, "openspec/changes")
+	mkdirs(t, wt, "openspec/changes")
+	git := func(string) herdr.Runner {
+		return func(args ...string) ([]byte, error) {
+			if args[0] == "rev-parse" {
+				return []byte("\n"), nil
+			}
+			return []byte("worktree " + filepath.Join(raw, "proj") + "\nbranch refs/heads/main\n\nworktree " + filepath.Join(raw, "wt") + "\nbranch refs/heads/m17\n"), nil
+		}
+	}
+	for _, s := range []struct{ proj, change, name string }{{proj, "m17", "review"}, {proj, "m17", "fix"}, {proj, "m17", "review"}, {wt, "m9", "implement"}, {proj, "m9", "fix"}} {
+		if err := cache.WriteStage(user, s.proj, s.change, s.name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	items := []work.Item{{Name: "m17", Phase: work.Review}, {Name: "m9", Phase: work.InProgress}}
+	waiting := syncWaiting(user, git)
+	working := []start.Agent{{Name: "m17", Cwd: wt, Status: "working"}, {Name: "m9", Cwd: wt, Status: "idle"}}
+	if _, got := waiting(wt, working, items); !reflect.DeepEqual(got, map[string]work.Stage{"m17": {Name: "review", Round: 2}, "m9": {Name: "implement"}}) {
+		t.Errorf("want the Board's review 2 and the workspace's own record first, got %v", got)
+	}
+	if _, got := waiting(wt, []start.Agent{}, items); !reflect.DeepEqual(got, map[string]work.Stage{"m17": {Name: "review", Round: 2, Stopped: true}, "m9": {Name: "implement", Stopped: true}}) {
+		t.Errorf("agents gone: want stopped, got %v", got)
+	}
+	if _, got := waiting(wt, nil, items); got["m17"] != (work.Stage{Name: "review", Round: 2}) {
+		t.Errorf("agent list failed: want current, got %v", got)
 	}
 }
 

@@ -81,8 +81,10 @@ func (f *fakeHerdr) run(args ...string) ([]byte, error) {
 
 const report = "workspace report-metadata "
 
-// none is a waiting func for which no Change waits.
-func none(string, []start.Agent, []work.Item) map[string]bool { return nil }
+// none is a waiting func for which no Change waits or has a stage.
+func none(string, []start.Agent, []work.Item) (map[string]bool, map[string]work.Stage) {
+	return nil, nil
+}
 
 func TestSync(t *testing.T) {
 	p := projects(t, "kanban", "magentic", "empty", "broken")
@@ -104,7 +106,7 @@ func TestSync(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(p["kanban"], "internal"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	tokens := " --source spec-kanban --token kanban_change=▰▰▰▱▱▱ 3/6 m1-board-view --token kanban=1 wip"
+	tokens := " --source spec-kanban --token kanban_change=▰▰▰▱▱▱ 3/6 m1-board-view --clear-token kanban_stage --token kanban=1 wip"
 	h := &fakeHerdr{
 		workspaces: []string{"w1", "w2", "w3", "w4", "w5", "w6"},
 		panes: []pane{
@@ -124,8 +126,8 @@ func TestSync(t *testing.T) {
 	want := []string{
 		report + "w1" + tokens,
 		report + "w2" + tokens,
-		report + "w3 --source spec-kanban --clear-token kanban_change --clear-token kanban",
-		report + "w4 --source spec-kanban --clear-token kanban_change --token kanban=no open changes",
+		report + "w3 --source spec-kanban --clear-token kanban_change --clear-token kanban_stage --clear-token kanban",
+		report + "w4 --source spec-kanban --clear-token kanban_change --clear-token kanban_stage --token kanban=no open changes",
 		report + "w6" + tokens,
 	}
 	if !reflect.DeepEqual(h.reports, want) {
@@ -157,11 +159,14 @@ func TestSyncWaiting(t *testing.T) {
 			}
 			var mu sync.Mutex
 			asked := map[string][]start.Agent{}
-			waiting := func(proj string, agents []start.Agent, changes []work.Item) map[string]bool {
+			waiting := func(proj string, agents []start.Agent, changes []work.Item) (map[string]bool, map[string]work.Stage) {
 				mu.Lock()
 				defer mu.Unlock()
 				asked[proj] = agents
-				return map[string]bool{"m1-board-view": proj == p["a"]}
+				if proj == p["a"] {
+					return map[string]bool{"m1-board-view": true}, map[string]work.Stage{"m1-board-view": {Name: "review", Round: 2}}
+				}
+				return nil, map[string]work.Stage{"other": {Name: "fix"}} // not the Change kanban_change shows
 			}
 			if err := Sync(h.run, openspec.New(nil).Detect, load, waiting); err != nil {
 				t.Fatal(err)
@@ -172,8 +177,9 @@ func TestSyncWaiting(t *testing.T) {
 			if want := map[string][]start.Agent{p["a"]: tt.want, p["b"]: tt.want}; !reflect.DeepEqual(asked, want) {
 				t.Errorf("waiting asked with %v, want %v", asked, want)
 			}
-			change := " --source spec-kanban --token kanban_change=▰▰▰▱▱▱ 3/6 m1-board-view --token kanban="
-			if want := []string{report + "w1" + change + "⚑1 1 wip", report + "w2" + change + "1 wip"}; !reflect.DeepEqual(h.reports, want) {
+			change := " --source spec-kanban --token kanban_change=▰▰▰▱▱▱ 3/6 m1-board-view "
+			if want := []string{report + "w1" + change + "--token kanban_stage=✓●○○ review 2 --token kanban=⚑1 1 wip",
+				report + "w2" + change + "--clear-token kanban_stage --token kanban=1 wip"}; !reflect.DeepEqual(h.reports, want) {
 				t.Errorf("reports\n got %q\nwant %q", h.reports, want)
 			}
 		})
@@ -248,7 +254,7 @@ func TestSyncFocusedPanePerWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	tokens := func(name string) string {
-		return " --source spec-kanban --token kanban_change=no tasks " + name + " --token kanban=1 draft"
+		return " --source spec-kanban --token kanban_change=no tasks " + name + " --clear-token kanban_stage --token kanban=1 draft"
 	}
 	want := []string{report + "w1" + tokens("b"), report + "w2" + tokens("a"), report + "w3" + tokens("b")}
 	if !reflect.DeepEqual(h.reports, want) {

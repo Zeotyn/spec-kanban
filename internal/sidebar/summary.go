@@ -18,10 +18,9 @@ var labels = [...]string{work.Draft: "draft", work.Ready: "ready", work.InProgre
 // Summary returns the Most recently modified Change with its Progress ("" when there is no open
 // Change) and the open Changes per Phase, led by ⚑<n> when n of them are in waiting.
 func Summary(changes []work.Item, waiting map[string]bool) (change, phases string) {
-	var latest *work.Item
 	var counts [len(labels)]int
 	n := 0 // waiting
-	for i, c := range changes {
+	for _, c := range changes {
 		if c.Phase == work.Archived {
 			continue
 		}
@@ -29,10 +28,8 @@ func Summary(changes []work.Item, waiting map[string]bool) (change, phases strin
 		if waiting[c.Name] {
 			n++
 		}
-		if latest == nil || cmp.Or(c.Modified.Compare(latest.Modified), cmp.Compare(latest.Name, c.Name)) > 0 {
-			latest = &changes[i]
-		}
 	}
+	latest := mostRecent(changes)
 	if latest == nil {
 		return "", "no open changes"
 	}
@@ -58,4 +55,27 @@ func Summary(changes []work.Item, waiting map[string]bool) (change, phases strin
 		parts = parts[1:] // Draft is the least urgent, and the Board shows it anyway
 	}
 	return change, prefix + strings.Join(parts, " · ")
+}
+
+// mostRecent returns the Most recently modified Change of changes, the first by name on a tie; nil
+// when none is open.
+func mostRecent(changes []work.Item) *work.Item {
+	var latest *work.Item
+	for i, c := range changes {
+		if c.Phase != work.Archived && (latest == nil || cmp.Or(c.Modified.Compare(latest.Modified), cmp.Compare(latest.Name, c.Name)) > 0) {
+			latest = &changes[i]
+		}
+	}
+	return latest
+}
+
+// Stage returns the stage of the Most recently modified Change in stages in the Card's short form,
+// "" when it has none.
+func Stage(changes []work.Item, stages map[string]work.Stage) string {
+	if latest := mostRecent(changes); latest != nil {
+		if s, ok := stages[latest.Name]; ok {
+			return board.StageLine(s, 0)
+		}
+	}
+	return ""
 }

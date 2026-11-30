@@ -645,18 +645,28 @@ func refresh(dir string, run herdr.Runner, detect func(string) bool, sourceFor f
 }
 
 // syncWaiting returns the Changes of proj whose attention marker in user still holds for herdr's
-// agents (nil when agent list failed) and proj's Items.
-func syncWaiting(user string, git func(proj string) herdr.Runner) func(string, []start.Agent, []work.Item) map[string]bool {
-	return func(proj string, agents []start.Agent, changes []work.Item) map[string]bool {
-		marks := cache.ReadMarks(user, proj)
-		var in map[string]string // nil: only Handoff markers hold
-		for _, why := range marks {
-			if why != "handoff" && agents != nil { // InProject runs git: only when a marker needs it
-				in = start.InProject(agents, proj, git(proj))
-				break
+// agents (nil when agent list failed) and proj's Items, and the stages in user that hold for them.
+// A Change's stage is looked up in proj, then in the other checkouts of its git repository, where
+// the Board's Project records it for an agent in a worktree.
+func syncWaiting(user string, git func(proj string) herdr.Runner) func(string, []start.Agent, []work.Item) (map[string]bool, map[string]work.Stage) {
+	return func(proj string, agents []start.Agent, changes []work.Item) (map[string]bool, map[string]work.Stage) {
+		marks, stages := cache.ReadMarks(user, proj), map[string]work.Stage{}
+		for _, p := range checkouts(proj, git(proj)) {
+			for change, s := range cache.ReadStages(user, p) {
+				if _, ok := stages[change]; !ok {
+					stages[change] = s
+				}
 			}
 		}
-		return start.Waiting(marks, in, changes)
+		var in map[string]string // nil: only Handoff markers hold, stages are current
+		needed := len(stages) > 0
+		for _, why := range marks {
+			needed = needed || why != "handoff"
+		}
+		if needed && agents != nil { // InProject runs git: only when a marker or a stage needs it
+			in = start.InProject(agents, proj, git(proj))
+		}
+		return start.Waiting(marks, in, changes), start.Stages(stages, in, changes)
 	}
 }
 
