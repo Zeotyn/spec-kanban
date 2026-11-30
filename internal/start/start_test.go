@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zeotyn/spec-kanban/internal/source/openspec"
 	"github.com/zeotyn/spec-kanban/internal/work"
@@ -261,9 +262,11 @@ func TestLaunch(t *testing.T) {
 		{"claude not ready", map[string]error{"agent start": boom}, []string{tfocus, probe, waits, launch, read}, "claude did not become ready in tab \"m1-board-view\", the prompt was not sent: boom; pane shows: " + shown},
 		{"claude not ready, pane unreadable", map[string]error{"agent start": boom, "pane read": errors.New("gone")}, []string{tfocus, probe, waits, launch, read}, "the prompt was not sent: boom; pane could not be read: gone"},
 		{"prompt", map[string]error{"agent prompt": boom}, []string{tfocus, probe, waits, launch, prompt}, "but the prompt was not sent"},
+		{"pane stays busy", map[string]error{"agent start": errBusy}, slices.Concat([]string{tfocus, probe, waits}, slices.Repeat([]string{launch}, 21), []string{read}), "herdr kept refusing the pane as busy in tab \"m1-board-view\", claude was not started and the prompt was not sent: " + errBusy.Error() + "; pane shows: " + shown},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			fakeTime(t)
 			h := &fakeHerdr{t: t, out: map[string]string{"pane read": "pane-read.txt"}, fail: tt.fail}
 			err := Launch(change, "claude", "/opsx:apply "+change, "w2:p1J", "w2:tG", h.run)
 			if tt.wants == "" && err != nil || tt.wants != "" && (err == nil || !strings.Contains(err.Error(), tt.wants)) {
@@ -966,6 +969,51 @@ func TestSubmitted(t *testing.T) {
 			}
 			if !reflect.DeepEqual(h.calls, tt.want) {
 				t.Errorf("herdr calls\n got %q\nwant %q", h.calls, tt.want)
+			}
+		})
+	}
+}
+
+// errBusy is herdr's refusal of agent start in a pane whose shell is not back at its prompt.
+var errBusy = errors.New(`herdr agent start: exit status 1: {"error":{"code":"agent_pane_busy","message":"agent target pane w2:p1J is not an available shell"}}`)
+
+func TestStartAgent(t *testing.T) {
+	boom := errors.New("boom")
+	tests := []struct {
+		name     string
+		errs     []error // the result of each agent start in turn; nil once they run out
+		calls    int
+		waited   time.Duration
+		wantBusy bool
+		wantErr  error
+	}{
+		{"accepted at once", nil, 1, 0, false, nil},
+		{"busy once, then accepted", []error{errBusy}, 2, 250 * time.Millisecond, false, nil},
+		{"busy for 5 s", slices.Repeat([]error{errBusy}, 100), 21, 5 * time.Second, true, errBusy},
+		{"other error not retried", []error{boom}, 1, 0, false, boom},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fakeTime(t)
+			var calls []string
+			run := func(args ...string) ([]byte, error) {
+				calls = append(calls, strings.Join(args, " "))
+				if len(calls) <= len(tt.errs) {
+					return nil, tt.errs[len(calls)-1]
+				}
+				return nil, nil
+			}
+			start := now()
+			gotBusy, err := startAgent(run, change, "copilot", "w2:p1J", "--", "--resume=abc")
+			if err != tt.wantErr || gotBusy != tt.wantBusy {
+				t.Errorf("got busy %v, error %v; want %v, %v", gotBusy, err, tt.wantBusy, tt.wantErr)
+			}
+			want := slices.Repeat([]string{"agent start " + change + " --kind copilot --pane w2:p1J --timeout 60000 -- --resume=abc"}, tt.calls)
+			if !reflect.DeepEqual(calls, want) {
+				t.Errorf("herdr calls\n got %q\nwant %q", calls, want)
+			}
+			if waited := now().Sub(start); waited != tt.waited {
+				t.Errorf("waited %v, want %v", waited, tt.waited)
 			}
 		})
 	}

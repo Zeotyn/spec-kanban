@@ -276,7 +276,9 @@ func Resume(change string, s herdr.Session, pane, tab string, run herdr.Runner) 
 	if err := ready(change, pane, run); err != nil {
 		return err
 	}
-	if _, err := run(append([]string{"agent", "start", herdr.AgentName(change), "--kind", s.Agent, "--pane", pane, "--timeout", "60000", "--"}, args...)...); err != nil {
+	if busy, err := startAgent(run, change, s.Agent, pane, append([]string{"--"}, args...)...); busy {
+		return fmt.Errorf("herdr kept refusing the pane as busy in tab %q, %s was not started: %w%s", change, s.Agent, err, tail(pane, run))
+	} else if err != nil {
 		return fmt.Errorf("%s did not become ready in tab %q: %w%s", s.Agent, change, err, tail(pane, run))
 	}
 	return nil

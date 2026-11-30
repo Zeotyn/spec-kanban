@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed: a Start failed with `claude did not become ready` when the shell was still drawing its prompt (a slow prompt like starship in a new worktree) and herdr refused the pane as `agent_pane_busy`. kanban now tries such an agent start again every 250 ms for up to 5 seconds, for Start, Verify, Archive, waves and resume. A pane that stays busy fails with `herdr kept refusing the pane as busy in tab "<change>", <kind> was not started` and the pane's last lines.
 - `S` starts a Change with adjusted instructions: a `start>` line pre-filled with the configured `instructions` (or the whole `prompt`) lets you edit the text for this start only; nothing is saved. A blank line sends the Source's command alone; `Esc`, or `Backspace` on an empty line, cancels. The Card menu offers "Start with…".
 - `c` opens `config.json` in `$EDITOR`, creating it as `{}` when missing; when the editor exits, the Board reloads the config and applies hidden Phases, the wave size and the settings of later Starts; marks over a lowered wave size are cleared. `source`, and the `base` Spec Kit reads merged Features against, apply at the next opening.
 - New config key `commit` (default `false`): with `true`, Start and a wave commit a Change's uncommitted planning files on the base as `docs: plan <change>` before they create the worktree, only when the project is checked out on the base branch, and only the files under the Change's directory.

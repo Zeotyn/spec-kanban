@@ -186,6 +186,8 @@ A Start, Verify, Archive, resume or wave that fails after the Board closed shows
 
 A new `claude` agent sometimes leaves its first prompt typed but not submitted in its input box. After every launch with a prompt (Start, Verify or Archive in a new tab, a wave's coordinator and members) kanban checks for 5 seconds that the prompt went in, and while the box still holds it, sends Enter, up to 3 times. When that does not help, the launch fails with `the prompt was typed but not submitted in tab <change>`, shown as `spec-kanban: start failed` (or `run` or `wave`) and recorded in the log. Press Enter in the agent's tab to send it. Text you typed into the new tab yourself is never submitted.
 
+herdr refuses to start an agent while the pane's shell is still drawing its prompt (a slow prompt like starship in a new worktree), with the error `agent_pane_busy`. kanban tries such a start again every 250 ms for up to 5 seconds (Start, Verify, Archive, a wave's agents and resume alike). When herdr still refuses the pane, the start fails with `herdr kept refusing the pane as busy in tab "<change>", <kind> was not started`, shown as `spec-kanban: start failed` (or `run`, `resume` or `wave`) with the pane's last lines, which show what the shell is doing.
+
 When the Board opens and its Project failed since the Board's last opening (or in the last 24 hours, the first time), the footer shows the newest failure once until the next key, for example `run failed s001-plugin-bundles-hooks 4m ago: shell did not reach its prompt…`. A config warning takes its place; the failure then shows at the next opening.
 
 ## Development

@@ -290,7 +290,9 @@ func LaunchUnfocused(change, kind, prompt, pane string, run herdr.Runner) error 
 	if err := ready(change, pane, run); err != nil {
 		return err
 	}
-	if _, err := run("agent", "start", herdr.AgentName(change), "--kind", kind, "--pane", pane, "--timeout", "60000"); err != nil {
+	if busy, err := startAgent(run, change, kind, pane); busy {
+		return fmt.Errorf("herdr kept refusing the pane as busy in tab %q, %s was not started and the prompt was not sent: %w%s", change, kind, err, tail(pane, run))
+	} else if err != nil {
 		return fmt.Errorf("%s did not become ready in tab %q, the prompt was not sent: %w%s", kind, change, err, tail(pane, run))
 	}
 	if _, err := run("agent", "prompt", herdr.AgentName(change), prompt); err != nil {
@@ -517,4 +519,18 @@ func tail(pane string, run herdr.Runner) string {
 		}
 	}
 	return "; pane shows: " + strings.Join(lines[max(0, len(lines)-8):], " | ")
+}
+
+// startAgent starts kind as the agent of change in pane, with extra appended to herdr's agent start.
+// herdr refuses a pane whose shell is still drawing its prompt as agent_pane_busy, which the marker
+// of ready cannot rule out, so such a refusal is tried again every 250 ms for up to 5 s. It returns
+// the last error, and whether herdr still refused the pane as busy.
+func startAgent(run herdr.Runner, change, kind, pane string, extra ...string) (bool, error) {
+	args := append([]string{"agent", "start", herdr.AgentName(change), "--kind", kind, "--pane", pane, "--timeout", "60000"}, extra...)
+	for end := now().Add(5 * time.Second); ; sleep(250 * time.Millisecond) {
+		_, err := run(args...)
+		if busy := err != nil && strings.Contains(err.Error(), `"code":"agent_pane_busy"`); !busy || !now().Before(end) {
+			return busy, err
+		}
+	}
 }
