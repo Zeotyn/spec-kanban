@@ -354,8 +354,8 @@ func lookup(proj, dir, user string, run, git herdr.Runner) func() (running, wait
 	}
 }
 
-// boardPrompt is the prompt of a Start from the Board: what kanban start sends, then the sentence
-// that tells the agent how to escalate with the plugin binary self. A non-nil text (S's line)
+// boardPrompt is the prompt of a Start from the Board: what kanban start sends, then the sentences
+// that tell the agent how to report its stage and how to escalate with the plugin binary self. A non-nil text (S's line)
 // replaces the configured prompt when one is set, else the instructions; blank, it means the
 // Source's prompt alone.
 func boardPrompt(cfg config.Config, src work.Source, proj, change, kind, self string, text *string) string {
@@ -367,7 +367,7 @@ func boardPrompt(cfg config.Config, src work.Source, proj, change, kind, self st
 			cfg.Prompt = t
 		}
 	}
-	return cfg.PromptFor(change, src.Prompt(proj, kind)) + " " + start.Sentence(self, change)
+	return cfg.PromptFor(change, src.Prompt(proj, kind)) + " " + start.StageSentence(self, change) + " " + start.Sentence(self, change)
 }
 
 // startText is what S's line holds for change: the configured prompt for it, else the instructions.

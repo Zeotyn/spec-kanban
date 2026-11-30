@@ -532,7 +532,9 @@ func TestLacking(t *testing.T) {
 func TestBoardPrompt(t *testing.T) {
 	const self = "/opt/herdr/plugins/spec-kanban/kanban"
 	sentence := func(change string) string {
-		return " If you cannot continue without a human, run " + self + " escalate " + change + ` "<what you need>" and end your turn.`
+		return " Run " + self + " stage " + change + " implement when you start implementing, " + self + " stage " + change + " review before each review round and " +
+			self + " stage " + change + " fix before fixing what a review found." +
+			" If you cannot continue without a human, run " + self + " escalate " + change + ` "<what you need>" and end your turn.`
 	}
 	sk := t.TempDir()
 	tests := []struct {

@@ -313,7 +313,7 @@ func waveStart(t *testing.T, existing bool) {
 	if len(spawned) != 7 || spawned[0] != "wave-member" || spawned[1] != w.Project || spawned[2] != "1" || spawned[3] != "c4-foo" || spawned[4] != "w4:p1" || spawned[5] != "codex" {
 		t.Fatalf("spawned %q", spawned)
 	}
-	if p := spawned[6]; !strings.HasPrefix(p, "/opsx:apply c4-foo If you cannot continue without a human, run ") ||
+	if p := spawned[6]; !strings.HasPrefix(p, "/opsx:apply c4-foo Run ") || !strings.Contains(p, " stage c4-foo fix before fixing what a review found. If you cannot continue without a human, run ") ||
 		!strings.HasSuffix(p, " escalate c4-foo \"<what you need>\" and end your turn. Do not archive c4-foo: the coordinator of wave 1 merges and archives it.") {
 		t.Errorf("member prompt %q", p)
 	}
