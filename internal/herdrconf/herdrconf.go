@@ -85,7 +85,7 @@ func addWidths(lines []string) ([]string, []Item) {
 	at := ui.head + 1
 	for _, w := range widths {
 		what := fmt.Sprintf("%s = %d", w.key, w.min)
-		k := ui.key(w.key)
+		k := find(parse(lines), "ui", false).key(w.key) // parsed again: an insert moves the lines below it
 		if k == nil {
 			lines = insert(lines, at, what)
 			at++
@@ -131,8 +131,9 @@ func addRows(lines []string) ([]string, []Item) {
 	}
 	var missing []string
 	for i, r := range rows {
+		single := strings.ReplaceAll(r.token, `"`, "'")
 		for _, l := range lines[k.line : k.last+1] {
-			if strings.Contains(l, r.token) {
+			if c := code(l); strings.Contains(c, r.token) || strings.Contains(c, single) {
 				items[i].State = There
 			}
 		}
@@ -195,7 +196,7 @@ func addKey(lines []string) ([]string, []Item) {
 	}
 	if taken != "" {
 		return lines, []Item{{What: what, State: Skipped,
-			Why: fmt.Sprintf("prefix+o is bound to %s; bind spec-kanban-open to another key by hand (see README)", taken)}}
+			Why: fmt.Sprintf(`prefix+o is bound to %s; to bind spec-kanban-open to another key, add [[keys.command]] with key = "<key>", type = "plugin_action", command = "spec-kanban-open"`, taken)}}
 	}
 	return appendBlock(lines, keyLines), []Item{{What: what, State: Added}}
 }

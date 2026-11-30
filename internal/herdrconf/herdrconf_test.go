@@ -87,6 +87,15 @@ command = "other"
 		{"widths raised, larger kept", "[ui]\nsidebar_width = 40\nsidebar_max_width = 20 # narrow\n",
 			"[ui]\nsidebar_width = 40\nsidebar_max_width = 36 # narrow\n\n[ui.sidebar.spaces]\nrows = [\n  [\"state_icon\", \"workspace\"],\n  [\"branch\", \"git_status\"],\n" + kanbanRows + "]\n\n" + keyBlock,
 			[]string{"already there", "added", "added", "added", "added", "added"}},
+		{"only max width, below", "[ui]\nsidebar_max_width = 20\n",
+			"[ui]\nsidebar_width = 34\nsidebar_max_width = 36\n\n[ui.sidebar.spaces]\nrows = [\n  [\"state_icon\", \"workspace\"],\n  [\"branch\", \"git_status\"],\n" + kanbanRows + "]\n\n" + keyBlock,
+			allAdded},
+		{"only max width, kept", "[ui]\nsidebar_max_width = 34\n",
+			"[ui]\nsidebar_width = 34\nsidebar_max_width = 36\n\n[ui.sidebar.spaces]\nrows = [\n  [\"state_icon\", \"workspace\"],\n  [\"branch\", \"git_status\"],\n" + kanbanRows + "]\n\n" + keyBlock,
+			allAdded},
+		{"commented and single-quoted rows", "[ui.sidebar.spaces]\nrows = [\n  # [{ token = \"$kanban_change\" }],\n  [{ token = '$kanban' }],\n  [{ token = '$kanban_stage' }],\n]\n",
+			"[ui.sidebar.spaces]\nrows = [\n  # [{ token = \"$kanban_change\" }],\n  [{ token = '$kanban' }],\n  [{ token = '$kanban_stage' }],\n" + strings.SplitAfter(kanbanRows, "\n")[0] + "]\n\n[ui]\nsidebar_width = 34\nsidebar_max_width = 36\n\n" + keyBlock,
+			[]string{"added", "added", "added", "already there", "already there", "added"}},
 		{"key taken", "[[keys.command]]\nkey = \"prefix+o\"\ntype = \"action\"\ncommand = \"open_notification_target\"\n",
 			"[[keys.command]]\nkey = \"prefix+o\"\ntype = \"action\"\ncommand = \"open_notification_target\"\n\n[ui]\nsidebar_width = 34\nsidebar_max_width = 36\n\n[ui.sidebar.spaces]\nrows = [\n  [\"state_icon\", \"workspace\"],\n  [\"branch\", \"git_status\"],\n" + kanbanRows + "]\n",
 			[]string{"added", "added", "added", "added", "added", "skipped"}},
@@ -127,7 +136,7 @@ command = "other"
 func TestApplyNamesTheConflict(t *testing.T) {
 	_, items := Apply("[[keys.command]]\nkey = \"prefix+o\"\ncommand = \"open_notification_target\"\n")
 	why := items[len(items)-1].Why
-	if !strings.Contains(why, "open_notification_target") || !strings.Contains(why, "spec-kanban-open") {
+	if !strings.Contains(why, "open_notification_target") || !strings.Contains(why, `command = "spec-kanban-open"`) {
 		t.Errorf("reason %q should name the bound command and the action to bind elsewhere", why)
 	}
 }
