@@ -13,6 +13,15 @@ A [herdr](https://herdr.dev) plugin that shows a project's [OpenSpec](https://gi
 
 ![spec-kanban: navigating the board, filtering by milestone, opening a Change's details and the key help](docs/assets/demo.gif)
 
+## Quick start
+
+```sh
+herdr plugin install zeotyn/spec-kanban --ref release
+herdr plugin action invoke spec-kanban-setup
+```
+
+The setup adds the `prefix+o` keybinding and the [sidebar](#sidebar) rows to herdr's config. Press `prefix+o` in a project to open the board.
+
 ## Requirements
 
 - herdr ≥ 0.9.3
@@ -29,7 +38,17 @@ herdr plugin install zeotyn/spec-kanban --ref release
 
 `herdr plugin update` then brings each new release. To pin one version, install its tag with `--ref v<version>`; `update` keeps it, and to upgrade you install the new tag. Installing without `--ref` takes `main`, which builds from source with Go unless `main` is exactly a release.
 
-Then copy the keybinding from [`herdr-config.toml`](herdr-config.toml) into `~/.config/herdr/config.toml` and run `herdr server reload-config`. `prefix+o` opens the board for the project of the focused pane; `q` or `Esc` closes it.
+Then run the setup action once:
+
+```sh
+herdr plugin action invoke spec-kanban-setup
+```
+
+It opens a popup that adds what the plugin needs to herdr's `config.toml` (`$HERDR_CONFIG_PATH`, else `~/.config/herdr/config.toml`, created when missing) and lists each item as added, already there or skipped: the keybinding `prefix+o` for the `spec-kanban-open` action, the [sidebar](#sidebar) rows, and `sidebar_width = 34` and `sidebar_max_width = 36` in `[ui]` (larger values stay). It only inserts lines and raises smaller widths, so your comments and order stay, and running it again changes nothing. Before writing it saves the file as `config.toml.bak-spec-kanban-<date>-<time>` next to it; when `herdr config check` reports new issues afterwards, it restores the file and shows them. Then it runs `herdr server reload-config`. `kanban setup` in a shell does the same without the popup.
+
+`prefix+o` opens the board for the project of the focused pane; `q` or `Esc` closes it.
+
+**Manual setup.** To keep your config yourself, copy the parts of [`herdr-config.toml`](herdr-config.toml) you want into `~/.config/herdr/config.toml` and run `herdr server reload-config`. `prefix+o` replaces herdr's default binding for `open_notification_target`. When another `[[keys.command]]` already uses `prefix+o`, the setup adds no keybinding and says so. To bind the board to another key, copy the `[[keys.command]]` block and change its `key`, for example `key = "prefix+k"`; the setup then finds the action bound and leaves it.
 
 ## Keys
 
@@ -187,7 +206,7 @@ The plugin writes two lines into each workspace's Space rows in the sidebar, for
 
 The first line is the most recently modified change with its progress; it turns bold once all its tasks are done (the bar is full only then); both lines use the terminal's own colours, since herdr token rows only take hex. The stage line uses the Card's short form and is looked up in the other checkouts of the repository too, so a worktree workspace shows the stage the Board's project recorded. The last line counts the open changes per column; `wip` stands for In Progress. When changes wait for you (see [attention marker](#handoff)), it starts with `⚑<n>`, for example `⚑1 1 ready · 1 review`. When the line gets too long, Draft is dropped first; `⚑<n>` always stays. Workspaces outside a project show nothing.
 
-herdr refreshes the lines on startup, when an agent's status changes and when a pane gets focus or a pane or workspace is created; the plugin also refreshes them when it sets an attention marker. To show them, edit `~/.config/herdr/config.toml` as in [`herdr-config.toml`](herdr-config.toml): add `sidebar_width = 34` and `sidebar_max_width = 36` to your existing `[ui]` table (a second `[ui]` header is a TOML error), copy the `[ui.sidebar.spaces]` table, and run `herdr server reload-config`. If you used herdr-openspec, replace its `$openspec` and `$openspec_change` rows; they stay empty once that plugin is disabled.
+herdr refreshes the lines on startup, when an agent's status changes and when a pane gets focus or a pane or workspace is created; the plugin also refreshes them when it sets an attention marker. To show them, run the setup action (see [Install](#install)), or edit `~/.config/herdr/config.toml` by hand as in [`herdr-config.toml`](herdr-config.toml): add `sidebar_width = 34` and `sidebar_max_width = 36` to your existing `[ui]` table (a second `[ui]` header is a TOML error), copy the `[ui.sidebar.spaces]` table, and run `herdr server reload-config`. If you used herdr-openspec, replace its `$openspec` and `$openspec_change` rows; they stay empty once that plugin is disabled.
 
 ## Troubleshooting
 

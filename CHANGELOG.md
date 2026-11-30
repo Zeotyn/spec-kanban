@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Setup: the new action `spec-kanban-setup` (`herdr plugin action invoke spec-kanban-setup`) adds the `prefix+o` keybinding, the sidebar rows and the sidebar widths to herdr's `config.toml` in a popup and lists each item as added, already there or skipped. It keeps your comments and order, writes a backup next to the file first, restores it when `herdr config check` reports new issues, and reloads the config. A second run changes nothing; an existing `prefix+o` binding is kept and reported. `kanban setup` does the same in a shell. The README starts with a Quick start.
+
 ## 0.5.0 - 2026-11-30
 
 - Fixed: a Start failed with `claude did not become ready` when the shell was still drawing its prompt (a slow prompt like starship in a new worktree) and herdr refused the pane as `agent_pane_busy`. kanban now tries such an agent start again every 250 ms for up to 5 seconds, for Start, Verify, Archive, waves and resume. A pane that stays busy fails with `herdr kept refusing the pane as busy in tab "<change>", <kind> was not started` and the pane's last lines.

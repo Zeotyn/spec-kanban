@@ -10,12 +10,12 @@
 
 ## 3. Docs
 
-- [ ] 3.1 README: Quick start at the top (install, then `herdr plugin action invoke spec-kanban-setup`), Install and Sidebar point to it and keep the manual snippet as the fallback, including how to bind the action to another key; CHANGELOG `## Unreleased`
+- [x] 3.1 README: Quick start at the top (install, then `herdr plugin action invoke spec-kanban-setup`), Install and Sidebar point to it and keep the manual snippet as the fallback, including how to bind the action to another key; CHANGELOG `## Unreleased`
 
 ## 4. Verification
 
-- [ ] 4.1 `go test -race ./...`, `go vet ./...`, `gofmt -l .` pass
-- [ ] 4.2 `openspec validate m18-setup-action --strict` passes
+- [x] 4.1 `go test -race ./...`, `go vet ./...`, `gofmt -l .` pass
+- [x] 4.2 `openspec validate m18-setup-action --strict` passes
 
 ## Smoke test (user, in herdr)
 
