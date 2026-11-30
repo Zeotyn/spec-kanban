@@ -1,7 +1,7 @@
 ## 1. Config editing
 
-- [ ] 1.1 `internal/herdrconf`: find tables, keys and the `rows` array by line; add the keybinding, the kanban rows (appended or with a new table with herdr's default rows) and the widths (raise only) as in design D1–D3; report per item added, already there or skipped; table tests for a missing file, an empty file, own rows, a second run, a taken `prefix+o`, larger widths and a file with comments that must stay byte for byte outside the added lines
-- [ ] 1.2 Test that the rows and keybinding the package adds match `herdr-config.toml`
+- [x] 1.1 `internal/herdrconf`: find tables, keys and the `rows` array by line; add the keybinding, the kanban rows (appended or with a new table with herdr's default rows) and the widths (raise only) as in design D1–D3; report per item added, already there or skipped; table tests for a missing file, an empty file, own rows, a second run, a taken `prefix+o`, larger widths and a file with comments that must stay byte for byte outside the added lines
+- [x] 1.2 Test that the rows and keybinding the package adds match `herdr-config.toml`
 
 ## 2. Command and action
 
