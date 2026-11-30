@@ -1,7 +1,7 @@
 ## 1. Stage record and command
 
 - [x] 1.1 `internal/cache`: `WriteStage`, `ReadStages`, `ClearStage` with the round rule (first `review` 1, `review` after `fix` +1, `fix` keeps it, `implement` none), atomic writes, unknown names rejected (design D2); tests
-- [ ] 1.2 `cmd/kanban`: Project resolution shared by `escalate` and `stage`; subcommand `stage <change> implement|review|fix` with usage errors for missing args, `handoff` or other names, and a Change that is not open; usage text; tests
+- [x] 1.2 `cmd/kanban`: Project resolution shared by `escalate` and `stage`; subcommand `stage <change> implement|review|fix` with usage errors for missing args, `handoff` or other names, and a Change that is not open; usage text; tests
 - [ ] 1.3 `internal/start`: stage sentence; Board prompt and wave member prompt put it before the Escalation sentence, `kanban start` does not; tests
 
 ## 2. Who sets the stage

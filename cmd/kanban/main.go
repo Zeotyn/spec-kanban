@@ -65,6 +65,8 @@ Usage:
                     (internal, spawned by the Board)
   kanban escalate <change> <reason>
                     Ask the Main agent for a human's help with <change> (run by the Change's agent)
+  kanban stage <change> implement|review|fix
+                    Record the stage the agent of <change> is in (run by the Change's agent)
   kanban tell <pane> <title> <text>
                     Submit text to the Main agent in pane once its input line is empty, else show title
                     as a notification unless it is empty (internal, spawned by escalate and wave)
@@ -133,6 +135,17 @@ func main() {
 		var cwd string
 		if cwd, err = os.Getwd(); err == nil {
 			err = escalate(os.Args[2], os.Args[3:], cwd, os.Stdout, herdr.Exec, detect, sourceFor, gitCLI)
+		}
+	case "stage":
+		if len(os.Args) != 4 {
+			fmt.Fprintf(os.Stderr, "kanban: stage needs a change name and a stage\n\n%s", usage)
+			os.Exit(2)
+		}
+		cfg, _ := config.Load(config.Dir(herdr.Exec)) // only the Source preference matters here
+		detect, sourceFor := sources(cfg)
+		var cwd string
+		if cwd, err = os.Getwd(); err == nil {
+			err = stage(os.Args[2], os.Args[3], cwd, detect, sourceFor, gitCLI)
 		}
 	case "tell":
 		if len(os.Args) != 5 {
@@ -473,25 +486,11 @@ func resumeChange(change, pane, tab string, run herdr.Runner) error {
 // record for change, else cwd's checkout.
 func escalate(change string, reason []string, cwd string, stdout io.Writer, run herdr.Runner,
 	detect func(string) bool, sourceFor func(string) work.Source, git func(string) herdr.Runner) error {
-	checkout := project.Find(cwd, detect)
-	if checkout == "" {
-		return fmt.Errorf("no OpenSpec or Spec Kit project at or above %s", cwd)
-	}
-	dir, user, proj, mainPane := cache.Dir(), cache.UserDir(), checkout, ""
-	for _, p := range checkouts(checkout, git(checkout)) {
-		if pane, ok := cache.ReadMain(user, p, change); ok {
-			proj, mainPane = p, pane
-			break
-		}
-	}
-	src := sourceFor(proj)
-	open, err := src.Open(proj)
+	checkout, proj, mainPane, err := owner(change, cwd, detect, sourceFor, git)
 	if err != nil {
 		return err
 	}
-	if !slices.Contains(open, change) {
-		return fmt.Errorf("%q is not an open change of %s", change, filepath.Base(proj))
-	}
+	dir, user, src := cache.Dir(), cache.UserDir(), sourceFor(proj)
 	progress := ""
 	changes, _ := loader(dir, proj, src, git(proj))() // without Progress the prompt only leaves it out
 	for _, c := range changes {
@@ -519,6 +518,44 @@ func escalate(change string, reason []string, cwd string, stdout io.Writer, run 
 	}
 	_ = refresh(dir, run, detect, sourceFor, git) // the sidebar shows the marker without waiting for a herdr event
 	return nil
+}
+
+// owner returns the checkout at or above cwd that the agent of change works in, the Project of
+// change and its Main pane: the first of the checkout and its git repository's checkouts that holds
+// a Main record for change, else the checkout without one. It fails when change is not open there.
+func owner(change, cwd string, detect func(string) bool, sourceFor func(string) work.Source, git func(string) herdr.Runner) (checkout, proj, mainPane string, err error) {
+	checkout = project.Find(cwd, detect)
+	if checkout == "" {
+		return "", "", "", fmt.Errorf("no OpenSpec or Spec Kit project at or above %s", cwd)
+	}
+	proj = checkout
+	for _, p := range checkouts(checkout, git(checkout)) {
+		if pane, ok := cache.ReadMain(cache.UserDir(), p, change); ok {
+			proj, mainPane = p, pane
+			break
+		}
+	}
+	open, err := sourceFor(proj).Open(proj)
+	if err != nil {
+		return "", "", "", err
+	}
+	if !slices.Contains(open, change) {
+		return "", "", "", fmt.Errorf("%q is not an open change of %s", change, filepath.Base(proj))
+	}
+	return checkout, proj, mainPane, nil
+}
+
+// stage records that the agent of change, working in cwd, is in stage name: implement, review or
+// fix. The Project is the one escalate tells.
+func stage(change, name, cwd string, detect func(string) bool, sourceFor func(string) work.Source, git func(string) herdr.Runner) error {
+	if name == "handoff" || !slices.Contains(work.Stages, name) {
+		return fmt.Errorf("unknown stage %q: report implement, review or fix", name)
+	}
+	_, proj, _, err := owner(change, cwd, detect, sourceFor, git)
+	if err != nil {
+		return err
+	}
+	return cache.WriteStage(cache.UserDir(), proj, change, name)
 }
 
 // queuedNote is what a subcommand prints when it handed its prompt to a detached kanban tell.

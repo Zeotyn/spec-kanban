@@ -734,6 +734,68 @@ func TestEscalate(t *testing.T) {
 	})
 }
 
+func TestStage(t *testing.T) {
+	raw := t.TempDir() // git names it as created; on macOS /var is a symlink to /private/var
+	root, err := filepath.EvalSymlinks(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proj, wt := filepath.Join(root, "proj"), filepath.Join(root, "wt")
+	mkdirs(t, proj, "openspec/changes/m1-board-view")
+	mkdirs(t, wt, "openspec/changes/m1-board-view")
+	const change = "m1-board-view"
+	detect, _ := sources(config.Config{})
+	cli := func(string) herdr.Runner {
+		return func(args ...string) ([]byte, error) { return []byte(`{"changes":[{"name":"m1-board-view"}]}`), nil }
+	}
+	sourceFor := func(string) work.Source { return openspec.New(cli) }
+	git := func(string) herdr.Runner {
+		return func(args ...string) ([]byte, error) {
+			if args[0] == "rev-parse" {
+				return []byte("\n"), nil
+			}
+			return []byte("worktree " + filepath.Join(raw, "proj") + "\nbranch refs/heads/main\n\nworktree " + filepath.Join(raw, "wt") + "\nbranch refs/heads/" + change + "\n"), nil
+		}
+	}
+	t.Run("Agent in a worktree", func(t *testing.T) {
+		user := userDir(t)
+		if err := cache.WriteMain(user, proj, change, "w1:p9"); err != nil {
+			t.Fatal(err)
+		}
+		if err := stage(change, "review", filepath.Join(wt, "openspec"), detect, sourceFor, git); err != nil {
+			t.Fatal(err)
+		}
+		if got := cache.ReadStages(user, proj); !reflect.DeepEqual(got, map[string]work.Stage{change: {Name: "review", Round: 1}}) {
+			t.Errorf("stages of the Board's Project %v, want review 1", got)
+		}
+		if got := cache.ReadMarks(user, proj); got != nil {
+			t.Errorf("the attention marker must stay alone, got %v", got)
+		}
+	})
+	t.Run("Without a Main record", func(t *testing.T) {
+		user := userDir(t)
+		if err := stage(change, "implement", wt, detect, sourceFor, git); err != nil {
+			t.Fatal(err)
+		}
+		if got := cache.ReadStages(user, wt); !reflect.DeepEqual(got, map[string]work.Stage{change: {Name: "implement"}}) {
+			t.Errorf("stages of the checkout %v, want implement", got)
+		}
+	})
+	for _, tt := range []struct{ name, change, stage, want string }{
+		{"Unknown stage", change, "test", "implement, review or fix"},
+		{"Handoff is not reported", change, "handoff", "implement, review or fix"},
+		{"Unknown Change", "m1-bord-view", "review", "m1-bord-view"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			user := userDir(t)
+			err := stage(tt.change, tt.stage, proj, detect, sourceFor, git)
+			if err == nil || !strings.Contains(err.Error(), tt.want) || cache.ReadStages(user, proj) != nil {
+				t.Errorf("want an error naming %q and nothing recorded, got %v", tt.want, err)
+			}
+		})
+	}
+}
+
 func TestLookup(t *testing.T) {
 	proj, dir, user := "/x/proj", t.TempDir(), t.TempDir()
 	for change, why := range map[string]string{"m1-escalated": "escalation", "m2-stalled": "stall", "m3-handed-off": "handoff", "m4-archived": "handoff"} {
@@ -796,12 +858,12 @@ func TestEscalateUsage(t *testing.T) {
 		main()
 		return
 	}
-	for _, args := range []string{"escalate|m1-board-view", "escalate|m1-board-view| "} {
+	for _, args := range []string{"escalate|m1-board-view", "escalate|m1-board-view| ", "stage|m1-board-view", "stage|m1-board-view|review|fix"} {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestEscalateUsage$")
 		cmd.Env = append(os.Environ(), "KANBAN_TEST_ARGS="+args)
 		out, err := cmd.CombinedOutput()
 		var exit *exec.ExitError
-		if !errors.As(err, &exit) || exit.ExitCode() != 2 || !strings.Contains(string(out), "kanban escalate <change> <reason>") {
+		if !errors.As(err, &exit) || exit.ExitCode() != 2 || !strings.Contains(string(out), "kanban stage <change> implement|review|fix") {
 			t.Errorf("%q: want exit 2 with the usage, got %v: %s", args, err, out)
 		}
 	}
