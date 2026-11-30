@@ -100,13 +100,24 @@ When the Main agent cannot take the prompt (the Board was opened from a shell pa
 
 **Escalation.** A worker that cannot continue without a human runs `kanban escalate <change> <reason>`. The Main agent gets a prompt with the Change, its Progress, the reason, the agent's tab and worktree and the tasks file. It does the step itself when it may, or tells you exactly what to do, and then lets the worker continue with `herdr agent prompt`. The worker's pane stays open. A Start from the Board appends this sentence to its prompt, after `instructions` and after a configured `prompt`: `If you cannot continue without a human, run <kanban> escalate <change> "<what you need>" and end your turn.`, where `<kanban>` is the absolute path of the plugin binary. `kanban start` from a shell, Resume, Verify and Archive send no sentence. Whether or not a Main agent takes the prompt, the Change gets the attention marker `⚑`, and the command tells the worker which happened.
 
+**Stages.** An agent loops through implement, review and fix until a review finds nothing; the Board shows where it is. A Start from the Board puts one more sentence before the Escalation sentence: `Run <kanban> stage <change> implement when you start implementing, <kanban> stage <change> review before each review round and <kanban> stage <change> fix before fixing what a review found.` `kanban stage <change> implement|review|fix` records the stage for the Board's Project, as `escalate` finds it, prints nothing and sends no prompt; any other stage name, `handoff` included, fails. The first `review` is round 1, each `review` after a `fix` starts the next round, and `fix` keeps its review's round. The Handoff records `handoff`; a new Start from the Board removes the stage, a resume keeps it. An open Card with a stage gets a line below its Progress bar:
+
+```
+implement ✓ › review 2 ● › fix › handoff     current stage review, round 2
+✓●○○ review 2                                 the same on a narrow Card: ✓ done, ● current, ○ to come
+■ stopped in review 2                         the agent went away before the Handoff
+✓ ready to merge                              handed off
+```
+
+The stage does not change the Card's Phase: a Change whose tasks are all checked sits in Review while its agent still fixes review findings, and its line says so. Agents that do not report a stage show no line, and while herdr cannot be asked for its agents a stage counts as current.
+
 **Stall.** When a watched agent stops with its Change unfinished, has not escalated and does not work again within 10 minutes, the Main agent gets one prompt for that stop. It says the worker stopped without asking for help and how to read its output and let it continue. With the prompt, whether or not a Main agent takes it, the Change gets the attention marker `⚑`.
 
 **Typed input.** A prompt to the Main agent (Handoff, Stall, Escalation and the wave prompts) never types into input you started. For a `claude` Main agent, kanban reads its input box on the screen: an empty box gets the prompt at once, even while you sit in that pane; while the box holds text, it checks again every 2 seconds and sends once you have submitted or cleared it. For other agent kinds, or when the box is not on the screen, it waits while the pane is focused instead. After 10 minutes it gives up without typing, and the prompt counts as not taken: the Change gets `⚑`, or a wave shows its notification. `kanban escalate`, `kanban wave escalate` and `kanban wave finish` do not wait: they hand such a prompt to a background process and print `Queued for the Main agent. End your turn.`
 
 **Attention marker.** A red `⚑` before a Card's name, in place of the `●`, and a `⚑<n>` at the start of the sidebar's `kanban` line show the Changes that wait for you: after an Escalation, after a Stall, and after a Handoff no Main agent took. An Escalation or Stall marker goes away as soon as the Change's agent works again or its tab is closed; a Handoff marker when the Change is archived. A new Start or resume from the Board clears it too. herdr notifications now only report failures: `start failed`, `run failed` and `resume failed`.
 
-The agent kind and session herdr reports are recorded per project and Change under `sessions/` in the plugin's state directory (`$HERDR_PLUGIN_STATE_DIR`, else the user cache directory's `spec-kanban`). Sessions of `claude`, `copilot`, `codex`, `opencode`, `cursor` and `gemini` can be reopened with `s` on the Review Card; the worktree is reopened, or recreated from its branch after it was removed. The Main pane of each started Change and its attention marker are kept under `mains/` and `attention/` in the user cache directory's `spec-kanban` instead, since the worker's pane, where `kanban escalate` runs, has no `$HERDR_PLUGIN_STATE_DIR`.
+The agent kind and session herdr reports are recorded per project and Change under `sessions/` in the plugin's state directory (`$HERDR_PLUGIN_STATE_DIR`, else the user cache directory's `spec-kanban`). Sessions of `claude`, `copilot`, `codex`, `opencode`, `cursor` and `gemini` can be reopened with `s` on the Review Card; the worktree is reopened, or recreated from its branch after it was removed. The Main pane of each started Change, its attention marker and its stage are kept under `mains/`, `attention/` and `stages/` in the user cache directory's `spec-kanban` instead, since the worker's pane, where `kanban escalate` and `kanban stage` run, has no `$HERDR_PLUGIN_STATE_DIR`.
 
 ### Waves
 
@@ -166,14 +177,15 @@ The file is read when the Board opens, when the editor `c` opened exits (hidden 
 
 ## Sidebar
 
-The plugin writes two lines into each workspace's Space rows in the sidebar, for the project its panes work in (the focused pane's project wins):
+The plugin writes two lines into each workspace's Space rows in the sidebar, for the project its panes work in (the focused pane's project wins), and a third between them while the change has a [stage](#handoff):
 
 ```
 ▰▰▰▱▱▱ 3/6 m1-board-view
+✓●○○ review 2
 3 draft · 2 ready · 1 review
 ```
 
-The first line is the most recently modified change with its progress; it turns bold once all its tasks are done (the bar is full only then); both lines use the terminal's own colours, since herdr token rows only take hex. The second counts the open changes per column; `wip` stands for In Progress. When changes wait for you (see [attention marker](#handoff)), it starts with `⚑<n>`, for example `⚑1 1 ready · 1 review`. When the line gets too long, Draft is dropped first; `⚑<n>` always stays. Workspaces outside a project show nothing.
+The first line is the most recently modified change with its progress; it turns bold once all its tasks are done (the bar is full only then); both lines use the terminal's own colours, since herdr token rows only take hex. The stage line uses the Card's short form and is looked up in the other checkouts of the repository too, so a worktree workspace shows the stage the Board's project recorded. The last line counts the open changes per column; `wip` stands for In Progress. When changes wait for you (see [attention marker](#handoff)), it starts with `⚑<n>`, for example `⚑1 1 ready · 1 review`. When the line gets too long, Draft is dropped first; `⚑<n>` always stays. Workspaces outside a project show nothing.
 
 herdr refreshes the lines on startup, when an agent's status changes and when a pane gets focus or a pane or workspace is created; the plugin also refreshes them when it sets an attention marker. To show them, edit `~/.config/herdr/config.toml` as in [`herdr-config.toml`](herdr-config.toml): add `sidebar_width = 34` and `sidebar_max_width = 36` to your existing `[ui]` table (a second `[ui]` header is a TOML error), copy the `[ui.sidebar.spaces]` table, and run `herdr server reload-config`. If you used herdr-openspec, replace its `$openspec` and `$openspec_change` rows; they stay empty once that plugin is disabled.
 

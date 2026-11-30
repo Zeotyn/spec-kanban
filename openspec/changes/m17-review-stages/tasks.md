@@ -17,7 +17,7 @@
 
 ## 4. Docs
 
-- [ ] 4.1 README: stages, the `stage` command and the new snippet row; CHANGELOG `## Unreleased`: stage line on Cards and in the sidebar
+- [x] 4.1 README: stages, the `stage` command and the new snippet row; CHANGELOG `## Unreleased`: stage line on Cards and in the sidebar
 
 ## 5. Verification
 
