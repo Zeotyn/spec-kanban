@@ -74,6 +74,19 @@ func TestClickSelectsCard(t *testing.T) {
 	}
 }
 
+func TestClickBelowStagedCard(t *testing.T) {
+	// bordered only: below borderMinHeight no two Cards fit when one has a stage line
+	m := send(board(t, 120, 30, tall(3)), agentsMsg{stages: map[string]work.Stage{"change-00": {Name: "review", Round: 1}}})
+	m = left(t, keys(m, "2"), "change-01")
+	if m.nav.sel[1] != 1 {
+		t.Errorf("a click on change-01 below a staged Card selected %d", m.nav.sel[1])
+	}
+	m = left(t, m, "✓●○○ review 1")
+	if m.nav.sel[1] != 0 {
+		t.Errorf("a click on the stage line selected %d", m.nav.sel[1])
+	}
+}
+
 func TestSecondClickOpensDetail(t *testing.T) {
 	for _, h := range []int{30, 12} {
 		m := left(t, keys(board(t, 120, h, fixture), "3"), "m1-board-view")

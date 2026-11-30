@@ -39,9 +39,11 @@ type loadedMsg struct {
 	err     error
 }
 
-// agentsMsg carries the names of the running herdr agents and the Changes that wait for the user.
+// agentsMsg carries the names of the running herdr agents, the Changes that wait for the user and
+// the stages that hold.
 type agentsMsg struct {
 	running, waiting map[string]bool
+	stages           map[string]work.Stage
 	err              error
 }
 
@@ -86,7 +88,8 @@ var helpGroups = []struct {
 	{"Board", []key{{"h/l j/k", "column, card"}, {"gg/G", "first/last card"}, {"ctrl+d/u", "half page down/up"}, {"1-5", "column by number"},
 		{"enter", "details"}, {"e/c", "edit tasks, edit the config"},
 		{"s/S/v/a", "start, adjusted start, verify, archive"}, {"space", "mark for a wave"},
-		{"/ n/N", "filter by name, next/previous match"}, {"esc", "clear the filter, else marks, else close"}, {"r/o", "reload, sort by name, date, default"}, {"?", "this help"}, {"q", "close"}}},
+		{"/ n/N", "filter by name, next/previous match"}, {"esc", "clear the filter, else marks, else close"}, {"r/o", "reload, sort by name, date, default"}, {"?/q", "this help, close"},
+		{"✓●○ ■", "stage done, current, to come; stopped"}}},
 	{"Filter prompt", []key{{"enter/esc", "keep/clear the filter"}, {"backspace", "delete, close when empty"}}},
 	{"Details", []key{{"1-4, tab", "switch document"}, {"shift+tab", "previous document"}, {"j/k gg/G", "scroll, top/end"},
 		{"ctrl+d/u", "half page down/up"}, {"e", "edit the document"}, {"q/esc", "back to the Board"}}},
@@ -113,8 +116,8 @@ type Model struct {
 	project       string
 	docs          func(work.Item) work.Docs
 	load          func() ([]work.Item, error)
-	agents        func() (running, waiting map[string]bool, err error) // names of the running herdr agents, Changes that wait
-	start         func(change string, text *string) error              // text is S's line, nil for s
+	agents        func() (running, waiting map[string]bool, stages map[string]work.Stage, err error) // names of the running herdr agents, Changes that wait, stages that hold
+	start         func(change string, text *string) error                                            // text is S's line, nil for s
 	config        Config
 	resumable     func(change string) (kind string, ok bool) // the recorded agent kind ("" if none) and whether it can be reopened
 	resume        func(change string) error
@@ -127,14 +130,15 @@ type Model struct {
 	all           [columns][]work.Item // every Change by Phase
 	cols          [columns][]work.Item // the Changes of all that match filter
 	filter        string
-	sort          work.Sort       // order of the open columns, Default each time the Board opens
-	prompting     bool            // keys go to the filter prompt
-	startFor      string          // the Change S's line starts, "" when the line is closed
-	startText     string          // S's line
-	running       map[string]bool // names of running herdr agents, kept across loads
-	waiting       map[string]bool // Changes that wait for the user, kept across loads
-	starting      string          // the Change being started; keys other than ctrl+c are ignored meanwhile
-	verb          string          // what is done to starting, "" for a Start
+	sort          work.Sort             // order of the open columns, Default each time the Board opens
+	prompting     bool                  // keys go to the filter prompt
+	startFor      string                // the Change S's line starts, "" when the line is closed
+	startText     string                // S's line
+	running       map[string]bool       // names of running herdr agents, kept across loads
+	waiting       map[string]bool       // Changes that wait for the user, kept across loads
+	stages        map[string]work.Stage // stages that hold, kept across loads
+	starting      string                // the Change being started; keys other than ctrl+c are ignored meanwhile
+	verb          string                // what is done to starting, "" for a Start
 	wave          Wave
 	waves         map[string]int  // Change name → number of its active wave, from the last load
 	marks         map[string]bool // names of the Ready Changes marked for a wave
@@ -158,7 +162,7 @@ type Model struct {
 // hide marks Phases not shown as columns; notice replaces the footer until the first key; version is shown in the help;
 // wave marks Cards for a wave and starts it.
 func New(project string, docs func(work.Item) work.Docs, load func() ([]work.Item, error), now func() time.Time, snapshot []work.Item,
-	agents func() (running, waiting map[string]bool, err error), start func(change string, text *string) error,
+	agents func() (running, waiting map[string]bool, stages map[string]work.Stage, err error), start func(change string, text *string) error,
 	resumable func(change string) (string, bool), resume func(change string) error, act func(change string, a work.Action) error,
 	lacks func(a work.Action) string, hide [columns]bool, notice, version string, wave Wave) Model {
 	m := Model{project: project, docs: docs, load: load, agents: agents, start: start, resumable: resumable, resume: resume, act: act, lacks: lacks,
@@ -190,8 +194,8 @@ func (m Model) lookup() tea.Cmd {
 		return nil
 	}
 	return func() tea.Msg {
-		running, waiting, err := m.agents()
-		return agentsMsg{running, waiting, err}
+		running, waiting, stages, err := m.agents()
+		return agentsMsg{running, waiting, stages, err}
 	}
 }
 
@@ -290,6 +294,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.running = msg.running
 		}
 		m.waiting = msg.waiting // without herdr only Handoff markers
+		m.stages = msg.stages   // without herdr all current
 	case startedMsg:
 		if msg.err == nil {
 			return m, tea.Quit
@@ -704,17 +709,36 @@ func (m Model) counts() [columns]int {
 // bordered reports whether the Board is high enough to draw Cards as boxes.
 func (m Model) bordered() bool { return m.height >= borderMinHeight }
 
-// cardLines is a Card's height: a box around three lines, or three lines and a blank one.
-func (m Model) cardLines() int {
+// cardLines is a Card's height: a box around three lines, or three lines and a blank one; one more
+// with a stage line.
+func (m Model) cardLines(c work.Item) int {
+	n := 4
 	if m.bordered() {
-		return 5
+		n = 5
 	}
-	return 4
+	if m.staged(c) {
+		n++
+	}
+	return n
 }
 
-// visible is how many Cards fit in a column, leaving one line each for the scroll markers.
+// staged reports whether c shows a stage line: it is open and has a stage.
+func (m Model) staged(c work.Item) bool {
+	_, ok := m.stages[c.Name]
+	return ok && c.Phase != work.Archived
+}
+
+// visible is how many Cards fit in a column, leaving one line each for the scroll markers; while any
+// Card shows a stage line, as many as fit with one each.
 func (m Model) visible() int {
-	return max(1, (m.height-chromeLines-2)/m.cardLines())
+	tallest := m.cardLines(work.Item{})
+	for _, col := range m.cols {
+		if slices.ContainsFunc(col, m.staged) {
+			tallest++
+			break
+		}
+	}
+	return max(1, (m.height-chromeLines-2)/tallest)
 }
 
 func (m Model) View() string {
@@ -893,7 +917,7 @@ func (m Model) card(c work.Item, p work.Phase, w int, selected bool) []string {
 	if glyph != "" {
 		first = glyph + " " + first
 	}
-	var second, third string
+	var second, stage, third string
 	switch {
 	case c.Phase == work.Archived && c.ArchivedOn != "":
 		second = "archived " + c.ArchivedOn
@@ -905,6 +929,9 @@ func (m Model) card(c work.Item, p work.Phase, w int, selected bool) []string {
 		second = theme.Faint.Render("archived")
 	default:
 		second = progressBar(c.Done, c.Total, max(3, min(10, inner-8)), phaseColor(p))
+		if s, ok := m.stages[c.Name]; ok {
+			stage = lipgloss.NewStyle().MaxWidth(inner).Render(StageLine(s, inner))
+		}
 		marks, created, aged := "", c.Created, age(m.now().Sub(c.Modified))
 		if p == work.Draft || p == work.Ready {
 			marks = planMarks(c.Artifacts) + "  "
@@ -924,7 +951,7 @@ func (m Model) card(c work.Item, p work.Phase, w int, selected bool) []string {
 			border, colour = lipgloss.ThickBorder(), theme.Accent
 		}
 		// cut first: Width would wrap a long line into a taller box
-		content := lipgloss.NewStyle().MaxWidth(inner).Render(strings.Join([]string{first, second, third}, "\n"))
+		content := lipgloss.NewStyle().MaxWidth(inner).Render(strings.Join(lines(first, second, stage, third), "\n"))
 		box := lipgloss.NewStyle().Border(border).BorderForeground(colour).Width(inner).Render(content)
 		return strings.Split(box, "\n")
 	}
@@ -932,5 +959,17 @@ func (m Model) card(c work.Item, p work.Phase, w int, selected bool) []string {
 	if selected {
 		mark = "▌"
 	}
-	return []string{mark + first, mark + second, mark + third, ""}
+	var got []string
+	for _, l := range lines(first, second, stage, third) {
+		got = append(got, mark+l)
+	}
+	return append(got, "")
+}
+
+// lines are a Card's lines: first, second, the stage line when there is one, and third.
+func lines(first, second, stage, third string) []string {
+	if stage == "" {
+		return []string{first, second, third}
+	}
+	return []string{first, second, stage, third}
 }

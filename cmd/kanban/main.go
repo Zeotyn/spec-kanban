@@ -342,15 +342,17 @@ func age(d time.Duration) string {
 }
 
 // lookup returns the Board's agent lookup: the names of proj's Running agents, and the Changes
-// whose attention marker in user still holds for those agents and the Items cached in dir.
-func lookup(proj, dir, user string, run, git herdr.Runner) func() (running, waiting map[string]bool, err error) {
-	return func() (map[string]bool, map[string]bool, error) {
-		agents, err := start.Running(proj, run, git) // nil on error: only Handoff markers hold
+// whose attention marker and the stages in user that still hold for those agents and the Items
+// cached in dir.
+func lookup(proj, dir, user string, run, git herdr.Runner) func() (running, waiting map[string]bool, stages map[string]work.Stage, err error) {
+	return func() (map[string]bool, map[string]bool, map[string]work.Stage, error) {
+		agents, err := start.Running(proj, run, git) // nil on error: only Handoff markers hold, stages are current
 		names := map[string]bool{}
 		for name := range agents {
 			names[name] = true
 		}
-		return names, start.Waiting(cache.ReadMarks(user, proj), agents, cache.Read(dir, proj)), err
+		items := cache.Read(dir, proj)
+		return names, start.Waiting(cache.ReadMarks(user, proj), agents, items), start.Stages(cache.ReadStages(user, proj), agents, items), err
 	}
 }
 

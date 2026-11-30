@@ -12,7 +12,7 @@
 ## 3. Card and sidebar
 
 - [x] 3.1 `internal/board`: `stageLine` with full and short form, `■ stopped in …` and `✓ ready to merge` (design D5); table tests for each width and state
-- [ ] 3.2 Board: the lookup also returns the stages; open Cards with a stage get the line below the Progress bar; key help explains the symbols; golden files updated
+- [x] 3.2 Board: the lookup also returns the stages; open Cards with a stage get the line below the Progress bar; key help explains the symbols; golden files updated
 - [ ] 3.3 Sidebar: token `kanban_stage` for the Change `kanban_change` shows, looked up across the checkouts of the repository, cleared without a stage; config snippet gets the `$kanban_stage` row; tests
 
 ## 4. Docs
