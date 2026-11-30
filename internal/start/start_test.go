@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/zeotyn/spec-kanban/internal/herdr"
 	"github.com/zeotyn/spec-kanban/internal/source/openspec"
 	"github.com/zeotyn/spec-kanban/internal/work"
 )
@@ -998,6 +999,12 @@ func TestStages(t *testing.T) {
 				t.Errorf("Stages = %v, want %v", got, tt.want)
 			}
 		})
+	}
+	long := "update-a-change-from-its-base-branch" // its agent has a shortened name
+	recs := map[string]work.Stage{long: {Name: "fix", Round: 1}}
+	items := []work.Item{{Name: long, Phase: work.Archived}, {Name: long, Phase: work.InProgress}} // archived under the same name
+	if got := Stages(recs, map[string]string{herdr.AgentName(long): "working"}, items); got[long] != (work.Stage{Name: "fix", Round: 1}) {
+		t.Errorf("agent under its shortened name: want current, got %v", got)
 	}
 	if got := Stages(nil, nil, open); len(got) != 0 {
 		t.Errorf("no records: got %v", got)

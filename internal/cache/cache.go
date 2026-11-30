@@ -226,8 +226,9 @@ func ReadMarks(dir, project string) map[string]string {
 func stages(dir, project string) string { return filepath.Join(dir, "stages", hash(project)) }
 
 // WriteStage records that change of project is in stage name, one of work.Stages, replacing its
-// earlier stage. The round follows that earlier stage: a review is round 1 after anything but a fix
-// or a review, one more after a fix and the same after a review; fix and handoff keep the round;
+// earlier stage. The round follows that earlier stage: a review is one more after a fix or a
+// handoff (a resumed agent reviews again), the same after a review and round 1 otherwise; fix and
+// handoff keep the round;
 // implement has none.
 func WriteStage(dir, project, change, name string) error {
 	if dir == "" {
@@ -241,7 +242,7 @@ func WriteStage(dir, project, change, name string) error {
 	switch {
 	case name == "implement":
 		s.Round = 0
-	case name == "review" && prev.Name == "fix":
+	case name == "review" && (prev.Name == "fix" || prev.Name == "handoff"):
 		s.Round++
 	case name == "review" && prev.Name != "review":
 		s.Round = 1

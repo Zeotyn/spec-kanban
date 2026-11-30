@@ -218,6 +218,14 @@ func TestStageLineOnCards(t *testing.T) {
 	}
 }
 
+func TestStagesKeepSelectionVisible(t *testing.T) {
+	m := keys(board(t, 120, 14+5, tall(12)), "2", "j") // two Cards fit, the second selected
+	m = send(m, agentsMsg{stages: map[string]work.Stage{"change-00": {Name: "review", Round: 1}}})
+	if !strings.Contains(m.View(), "change-01") {
+		t.Errorf("the selected Card must stay in view once a stage line makes Cards taller:\n%s", m.View())
+	}
+}
+
 func TestStagedCardsFit(t *testing.T) {
 	for _, h := range []int{14, 30, 12} { // bordered with one Card, bordered, borderless
 		m := send(board(t, 120, h, tall(12)), agentsMsg{stages: map[string]work.Stage{"change-00": {Name: "review", Round: 1}, "change-01": {Name: "fix", Round: 1}}})

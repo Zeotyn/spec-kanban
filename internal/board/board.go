@@ -295,6 +295,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.waiting = msg.waiting // without herdr only Handoff markers
 		m.stages = msg.stages   // without herdr all current
+		names := names(m.cols)
+		m.nav.keep(names, names, m.visible()) // a stage line makes Cards taller
 	case startedMsg:
 		if msg.err == nil {
 			return m, tea.Quit

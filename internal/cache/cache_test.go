@@ -504,12 +504,13 @@ func TestStages(t *testing.T) {
 	report("early", "fix")                                         // out of order: no round
 	report("started", "implement")
 	report("handed", "review", "fix", "review", "handoff") // handoff keeps the round
+	report("resumed", "review", "handoff", "review")       // a review after a resumed Handoff: next round
 	if err := WriteStage(dir, "/other", "loop", "fix"); err != nil {
 		t.Fatal(err)
 	}
 	want := map[string]work.Stage{
 		"loop": {Name: "review", Round: 2}, "fixed": {Name: "fix", Round: 2}, "twice": {Name: "review", Round: 1},
-		"early": {Name: "fix"}, "started": {Name: "implement"}, "handed": {Name: "handoff", Round: 2},
+		"early": {Name: "fix"}, "started": {Name: "implement"}, "handed": {Name: "handoff", Round: 2}, "resumed": {Name: "review", Round: 2},
 	}
 	if got := ReadStages(dir, project); !reflect.DeepEqual(got, want) {
 		t.Errorf("ReadStages = %v, want %v", got, want)
@@ -535,7 +536,7 @@ func TestStages(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(stages, "unknown"), []byte(`{"stage":"test"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := ReadStages(dir, project); len(got) != 5 {
+	if got := ReadStages(dir, project); len(got) != 6 {
 		t.Errorf("a broken file and an unknown stage must be skipped, got %v", got)
 	}
 	if WriteStage("", project, "loop", "review") == nil {
