@@ -213,7 +213,7 @@ Otherwise the command SHALL go to a new agent of the configured or detected kind
 - **THEN** the agent receives exactly `/opsx:verify m1-board-view`
 
 ### Requirement: An agent is started only at the shell prompt
-Before the plugin starts an agent in a pane (Start, Resume, Verify and Archive alike, in a new tab or in the Change's reused tab), it SHALL wait until the pane's shell is at its interactive prompt. herdr reports no such state, so the plugin SHALL probe: it types into the pane, as one line, a space followed by a command that prints a marker which does not appear in the typed line itself (`echo kanban-rea""dy-<nonce>` prints `kanban-ready-<nonce>`), and waits until the pane shows that marker. A `<nonce>` SHALL be unique per probe, so that neither the typed echo nor an earlier probe's output in the same pane can satisfy the wait. A probe that is not answered within 2 seconds SHALL be followed by a new probe with a fresh nonce; the plugin SHALL give up after 60 seconds in all, and SHALL then start no agent and report the failure as in "Start reports herdr failures". A pane that cannot take the probe (herdr refuses it, for example because the pane is gone) SHALL end the wait at once with that error. Only after the marker appeared SHALL the agent command be typed.
+Before the plugin starts an agent in a pane (Start, Resume, Verify and Archive alike, in a new tab or in the Change's reused tab), it SHALL wait until the pane's shell is at its interactive prompt. herdr reports no such state, so the plugin SHALL probe: it types into the pane, as one line, a space followed by a command that prints a marker which does not appear in the typed line itself (`echo kanban-rea""dy-<nonce>` prints `kanban-ready-<nonce>`), and waits until the pane shows that marker. A `<nonce>` SHALL be unique per probe, so that neither the typed echo nor an earlier probe's output in the same pane can satisfy the wait. A probe that is not answered within 2 seconds SHALL be followed by a new probe with a fresh nonce; the plugin SHALL give up after 60 seconds in all, and SHALL then start no agent and report the failure as in "Start reports herdr failures". A pane that cannot take the probe (herdr refuses it, for example because the pane is gone) SHALL end the wait at once with that error. Only after the marker appeared SHALL the agent command be typed. herdr itself only starts an agent in a pane whose shell is back at its interactive prompt, and the marker can appear while the shell is still drawing that prompt. When herdr refuses to start the agent because the pane is busy (error code `agent_pane_busy`), the plugin SHALL try again every 250 milliseconds for up to 5 seconds, without a new probe. Any other error SHALL end the start at once, as before. When herdr still refuses the pane as busy after 5 seconds, the plugin SHALL start no agent and report that herdr kept refusing the pane as busy in the Change's tab, that the agent was not started (and, for a launch, that the prompt was not sent), with herdr's last error and the pane's last lines; it SHALL not say that the agent did not become ready.
 
 #### Scenario: Shell rc asks a question
 - **WHEN** the user's `.zshrc` ends in a prompt that reads one key, like oh-my-zsh's `[Y/n]` update question, and the user presses `s` on Card `m1-board-view`
@@ -246,6 +246,22 @@ Before the plugin starts an agent in a pane (Start, Resume, Verify and Archive a
 #### Scenario: Pane gone during the wait
 - **WHEN** the user closes the new tab while the plugin is still probing
 - **THEN** the wait ends at once with herdr's error and no further probe is typed
+
+#### Scenario: Prompt still drawing
+- **WHEN** the user presses `s` on Card `m17-review-stages`, the probe's marker appears while starship still draws the prompt of the new worktree, and herdr refuses the first `agent start` as `agent_pane_busy`
+- **THEN** the plugin tries again after 250 milliseconds, herdr accepts it, Claude starts and receives `/opsx:apply m17-review-stages`, and nothing is reported
+
+#### Scenario: Pane stays busy
+- **WHEN** herdr refuses every `agent start` for the tab `m17-review-stages` as `agent_pane_busy` for 5 seconds
+- **THEN** no agent is started, and herdr shows `spec-kanban: start failed` saying herdr kept refusing the pane as busy in tab `m17-review-stages` and the prompt was not sent, with herdr's error and the pane's last lines, and the failure log holds it
+
+#### Scenario: Other agent start error
+- **WHEN** herdr refuses `agent start` with an error other than `agent_pane_busy`
+- **THEN** the plugin does not try again and reports that error as before
+
+#### Scenario: Resume retries too
+- **WHEN** the Change `m1-board-view` with the recorded `claude` session `abc` is resumed and herdr refuses the first `agent start` as `agent_pane_busy`
+- **THEN** the plugin tries again and `claude --resume abc` starts in that tab
 
 ### Requirement: A launch makes sure its first prompt was submitted
 After a launch submits the first prompt to a new `claude` agent (Start, Verify or Archive in a new tab, a wave's coordinator or member), it SHALL check, within 5 seconds and without typing anything, whether the prompt was taken: the agent is working, or its input box (as found for the waiting of prompts to the Main agent) is empty. When the agent is idle and the box still holds the prompt (its text starts with the prompt's first 20 characters), the launch SHALL send Enter to the agent's pane and check again after 2 seconds, at most 3 times. When the prompt is still not taken then, the launch SHALL fail with `the prompt was typed but not submitted in tab <change>` and the pane's last lines, reported like every other launch failure. When the input box cannot be found, the screen cannot be read, or the box holds other text (the user typed into the new tab), the prompt SHALL count as taken and no Enter SHALL be sent. For other agent kinds the launch SHALL not check.
