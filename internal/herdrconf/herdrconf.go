@@ -82,8 +82,9 @@ func addWidths(lines []string) ([]string, []Item) {
 		return appendBlock(lines, block), items
 	}
 	var items []Item
-	at := ui.head + 1
+	at, width := ui.head+1, 0
 	for _, w := range widths {
+		w.min = max(w.min, width) // the max never caps the width the file keeps
 		what := fmt.Sprintf("%s = %d", w.key, w.min)
 		k := find(parse(lines), "ui", false).key(w.key) // parsed again: an insert moves the lines below it
 		if k == nil {
@@ -92,7 +93,9 @@ func addWidths(lines []string) ([]string, []Item) {
 			items = append(items, Item{What: what, State: Added})
 			continue
 		}
+		at = max(at, k.last+1) // a missing key goes after the ones there
 		n, err := strconv.Atoi(k.value)
+		width = max(w.min, n)
 		switch {
 		case err != nil:
 			items = append(items, Item{What: what, State: Skipped, Why: fmt.Sprintf("%s is %s, not a number", w.key, k.value)})
@@ -160,12 +163,12 @@ func closable(lines []string, k *key) string {
 	if k.last == k.line || strings.TrimSpace(code(lines[k.last])) != "]" {
 		return "rows does not end with ] on a line of its own"
 	}
-	for i := k.last - 1; i > k.line; i-- {
+	for i := k.last - 1; i >= k.line; i-- {
 		c := strings.TrimSpace(code(lines[i]))
 		if c == "" {
 			continue
 		}
-		if !strings.HasSuffix(c, ",") {
+		if !strings.HasSuffix(c, ",") && (i > k.line || !strings.HasSuffix(c, "[")) {
 			return "the last row in rows has no trailing comma"
 		}
 		break
