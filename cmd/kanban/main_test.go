@@ -220,9 +220,15 @@ func TestLaunchWatches(t *testing.T) {
 	if err := cache.WriteMark(dir, proj, "m1-board-view", "handoff"); err != nil { // left over from an earlier run
 		t.Fatal(err)
 	}
+	if err := cache.WriteStage(dir, proj, "m1-board-view", "fix"); err != nil {
+		t.Fatal(err)
+	}
 	var calls []string
 	run := func(args ...string) ([]byte, error) {
 		calls = append(calls, strings.Join(args, " "))
+		if args[0] == "agent" && args[1] == "start" && cache.ReadStages(dir, proj) != nil {
+			t.Error("New Start: the stage must be cleared before the agent starts, which may report one at once")
+		}
 		if args[0] == "agent" && args[1] == "get" {
 			return nil, errors.New("agent_not_found") // the agent went away: watching ends
 		}
@@ -349,6 +355,9 @@ func TestResumeRecordedSession(t *testing.T) {
 			if err := cache.WriteMark(dir, tt.proj, "m1-board-view", "escalation"); err != nil {
 				t.Fatal(err)
 			}
+			if err := cache.WriteStage(dir, tt.proj, "m1-board-view", "review"); err != nil {
+				t.Fatal(err)
+			}
 			var calls []string
 			run := func(args ...string) ([]byte, error) {
 				calls = append(calls, strings.Join(args, " "))
@@ -373,6 +382,9 @@ func TestResumeRecordedSession(t *testing.T) {
 			}
 			if (cache.ReadMarks(dir, tt.proj) != nil) == tt.watched {
 				t.Errorf("marker kept: %v, want %v", tt.watched, !tt.watched)
+			}
+			if got := cache.ReadStages(dir, tt.proj)["m1-board-view"]; got != (work.Stage{Name: "review", Round: 1}) {
+				t.Errorf("a resume must keep the stage, got %v", got)
 			}
 		})
 	}

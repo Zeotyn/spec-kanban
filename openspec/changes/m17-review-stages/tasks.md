@@ -6,7 +6,7 @@
 
 ## 2. Who sets the stage
 
-- [ ] 2.1 Handoff records `handoff` keeping the round; Start from the Board (`s`, `S`) and a wave member's start clear the stage, resume keeps it (design D4); tests
+- [x] 2.1 Handoff records `handoff` keeping the round; Start from the Board (`s`, `S`) and a wave member's start clear the stage, resume keeps it (design D4); tests
 - [ ] 2.2 Holding: a function that turns records, herdr's agents and the open Changes into current, stopped or handoff, current for all when herdr cannot be asked (design D3); tests
 
 ## 3. Card and sidebar

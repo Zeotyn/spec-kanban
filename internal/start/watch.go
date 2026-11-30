@@ -25,6 +25,7 @@ type Watched struct {
 	Escalated       func() bool      // whether the Change escalated since its agent last worked
 	Mark            func(why string) // sets the Change's attention marker: "stall" or "handoff"
 	Clear           func()           // clears the Change's attention marker
+	HandedOff       func()           // records the Change's stage as handoff
 	Resumed         bool             // a reopened session: evaluated only after it worked once
 }
 
@@ -215,10 +216,11 @@ func (w Watched) text(git herdr.Runner, checkout, progress string, archived bool
 	return t
 }
 
-// handoff closes the agent's pane, which closes a tab or worktree workspace with nothing else open,
-// then hands text to the Main agent and clears the attention marker, or sets it for a Handoff when
+// handoff records the stage handoff and closes the agent's pane, which closes a tab or worktree
+// workspace with nothing else open, then hands text to the Main agent and clears the attention marker, or sets it for a Handoff when
 // the Main agent cannot take it.
 func (w Watched) handoff(run herdr.Runner, pane, text string) {
+	w.HandedOff()
 	run("pane", "close", pane)
 	if Tell(run, w.Main, pane, text) {
 		w.Clear()

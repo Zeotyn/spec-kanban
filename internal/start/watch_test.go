@@ -89,7 +89,7 @@ var (
 
 func watched(load func() ([]work.Item, error), rec *[]herdr.Session) Watched {
 	return Watched{Project: proj, Change: change, Main: mainPane, On: true, Load: load, Source: src,
-		Record: func(s herdr.Session) { *rec = append(*rec, s) }, Escalated: func() bool { return false }, Mark: func(string) {}, Clear: func() {}}
+		Record: func(s herdr.Session) { *rec = append(*rec, s) }, Escalated: func() bool { return false }, Mark: func(string) {}, Clear: func() {}, HandedOff: func() {}}
 }
 
 // stallText is the Stall prompt for change at progress, "" when unknown.
@@ -147,9 +147,19 @@ func TestWatch(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			h := &script{t: t, answers: tt.answers}
 			var rec []herdr.Session
-			Watch(watched(tt.load, &rec), h.run, noGit)
+			w, handed := watched(tt.load, &rec), false
+			w.HandedOff = func() {
+				if slices.Contains(h.calls, wclose) {
+					t.Error("the stage must be handoff before the pane closes")
+				}
+				handed = true
+			}
+			Watch(w, h.run, noGit)
 			if !reflect.DeepEqual(h.calls, tt.want) {
 				t.Errorf("herdr calls\n got %q\nwant %q", h.calls, tt.want)
+			}
+			if want := slices.Contains(tt.want, wclose); handed != want {
+				t.Errorf("stage handoff recorded: %v, want %v", handed, want)
 			}
 			for _, s := range rec {
 				if s != (herdr.Session{Agent: "claude", Kind: "id", Value: claudeID}) {
@@ -438,7 +448,7 @@ func TestWatchAndResumeFeatureName(t *testing.T) {
 	ready, working := "agent wait "+agentID+" --until working --timeout 60000", "agent wait "+agentID+" --until working"
 	h := &script{t: t, answers: map[string][]any{"agent get " + agentID: {"agent-get-watched.json"}, ready: {}, working: {notFound}, working + " --timeout 600000": {notFound}}}
 	w := Watched{Project: proj, Change: feature, Load: loads([]work.Item{{Name: feature, Done: 3, Total: 7}}), Source: src, Record: func(herdr.Session) {},
-		Escalated: func() bool { return false }, Mark: func(string) {}, Clear: func() {}}
+		Escalated: func() bool { return false }, Mark: func(string) {}, Clear: func() {}, HandedOff: func() {}}
 	Watch(w, h.run, noGit)
 	get := "agent get " + agentID
 	if want := []string{get, ready, "agent wait " + agentID, get, get, working + " --timeout 600000", get, working}; !reflect.DeepEqual(h.calls, want) {

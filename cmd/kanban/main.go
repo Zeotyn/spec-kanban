@@ -422,8 +422,10 @@ func fail(run herdr.Runner, step, proj, change string, err error) {
 	run("notification", "show", "spec-kanban: "+step+" failed", "--body", err.Error()+"\n\nDetails: kanban failures")
 }
 
-// launch runs start.Launch and reports a failure with fail. A Start from the Board is then watched.
+// launch clears the stage of change, runs start.Launch and reports a failure with fail. A Start from
+// the Board is then watched.
 func launch(change, pane, tab, kind, prompt string, run herdr.Runner) error {
+	cache.ClearStage(cache.UserDir(), os.Getenv("KANBAN_PROJECT"), change) // before the agent may report one
 	if err := start.Launch(change, kind, prompt, pane, tab, run); err != nil {
 		fail(run, "start", os.Getenv("KANBAN_PROJECT"), change, err)
 		return err
@@ -456,6 +458,7 @@ func watch(proj, change, mainPane, base string, resumed bool, run herdr.Runner) 
 		Escalated: func() bool { return cache.ReadMarks(user, proj)[change] == "escalation" },
 		Mark:      marker(proj, change, run, detect, sourceFor, gitCLI),
 		Clear:     func() { cache.ClearMark(user, proj, change) },
+		HandedOff: func() { _ = cache.WriteStage(user, proj, change, "handoff") }, // a lost stage only hides the line
 	}, run, git)
 }
 
