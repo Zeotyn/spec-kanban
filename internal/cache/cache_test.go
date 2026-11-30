@@ -484,3 +484,61 @@ func TestOpened(t *testing.T) {
 		t.Error(`dir "": want errors`)
 	}
 }
+
+func TestStages(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	if got := ReadStages(dir, project); len(got) != 0 {
+		t.Errorf("missing: got %v", got)
+	}
+	report := func(change string, names ...string) {
+		t.Helper()
+		for _, n := range names {
+			if err := WriteStage(dir, project, change, n); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	report("loop", "implement", "review", "fix", "review")         // review after fix: round 2
+	report("fixed", "implement", "review", "fix", "review", "fix") // fix keeps the round
+	report("twice", "review", "review")                            // review twice: round stays
+	report("early", "fix")                                         // out of order: no round
+	report("started", "implement")
+	report("handed", "review", "fix", "review", "handoff") // handoff keeps the round
+	if err := WriteStage(dir, "/other", "loop", "fix"); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]work.Stage{
+		"loop": {Name: "review", Round: 2}, "fixed": {Name: "fix", Round: 2}, "twice": {Name: "review", Round: 1},
+		"early": {Name: "fix"}, "started": {Name: "implement"}, "handed": {Name: "handoff", Round: 2},
+	}
+	if got := ReadStages(dir, project); !reflect.DeepEqual(got, want) {
+		t.Errorf("ReadStages = %v, want %v", got, want)
+	}
+	if got := ReadStages(dir, "/other"); !reflect.DeepEqual(got, map[string]work.Stage{"loop": {Name: "fix"}}) {
+		t.Errorf("equally named Changes in two Projects must stay apart, got %v", got)
+	}
+	if WriteStage(dir, project, "loop", "test") == nil {
+		t.Error("unknown stage: want an error")
+	}
+	if got := ReadStages(dir, project)["loop"]; got != (work.Stage{Name: "review", Round: 2}) {
+		t.Errorf("an unknown stage must leave the record alone, got %v", got)
+	}
+	ClearStage(dir, project, "loop")
+	ClearStage(dir, project, "loop") // clearing twice does no harm
+	if _, ok := ReadStages(dir, project)["loop"]; ok {
+		t.Error("cleared stage still read")
+	}
+	stages := filepath.Join(dir, "stages", hash(project))
+	if err := os.WriteFile(filepath.Join(stages, "broken"), []byte("{"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stages, "unknown"), []byte(`{"stage":"test"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := ReadStages(dir, project); len(got) != 5 {
+		t.Errorf("a broken file and an unknown stage must be skipped, got %v", got)
+	}
+	if WriteStage("", project, "loop", "review") == nil {
+		t.Error("no directory: want an error")
+	}
+}
