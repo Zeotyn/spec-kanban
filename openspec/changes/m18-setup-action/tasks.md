@@ -5,8 +5,8 @@
 
 ## 2. Command and action
 
-- [ ] 2.1 `cmd/kanban`: subcommand `setup [--wait]`: config path from `HERDR_CONFIG_PATH` or `~/.config/herdr/config.toml`, backup only when something changes (design D5), `herdr config check` with restore on failure, `herdr server reload-config` with its failure reported, report printed; `--wait` waits for a key; usage text; tests with a fake runner
-- [ ] 2.2 `herdr-plugin.toml`: action `spec-kanban-setup` and popup pane `setup`, opened like the Board (design D4)
+- [x] 2.1 `cmd/kanban`: subcommand `setup [--wait]`: config path from `HERDR_CONFIG_PATH` or `~/.config/herdr/config.toml`, backup only when something changes (design D5), `herdr config check` with restore on failure, `herdr server reload-config` with its failure reported, report printed; `--wait` waits for a key; usage text; tests with a fake runner
+- [x] 2.2 `herdr-plugin.toml`: action `spec-kanban-setup` and popup pane `setup`, opened like the Board (design D4)
 
 ## 3. Docs
 

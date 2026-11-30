@@ -18,6 +18,14 @@ description = "Shows the OpenSpec changes or Spec Kit features of this workspace
 contexts = ["global", "workspace", "tab", "pane"]
 command = ["sh", "-c", "exec \"$HERDR_PLUGIN_ROOT/bin/kanban\" open"]
 
+# Invoke once after install: herdr plugin action invoke spec-kanban-setup
+[[actions]]
+id = "spec-kanban-setup"
+title = "Set up spec-kanban"
+description = "Adds the spec-kanban keybinding and sidebar rows to herdr's config.toml"
+contexts = ["global", "workspace", "tab", "pane"]
+command = ["sh", "-c", "exec \"${HERDR_BIN_PATH:-herdr}\" plugin pane open --plugin spec-kanban --entrypoint setup --focus"]
+
 [[panes]]
 id = "board"
 title = "spec-kanban"
@@ -25,6 +33,14 @@ placement = "popup"
 width = "90%"
 height = "90%"
 command = ["sh", "-c", "exec \"$HERDR_PLUGIN_ROOT/bin/kanban\" board"]
+
+[[panes]]
+id = "setup"
+title = "spec-kanban setup"
+placement = "popup"
+width = "90%"
+height = "60%"
+command = ["sh", "-c", "exec \"$HERDR_PLUGIN_ROOT/bin/kanban\" setup --wait"]
 
 # Sidebar summary: once at startup, then on events that follow real work. `kanban sync` coalesces
 # bursts, so frequent focus events are cheap.

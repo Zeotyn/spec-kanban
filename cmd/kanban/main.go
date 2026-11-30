@@ -88,6 +88,10 @@ Usage:
                     Start the agent of a member in pane without focus and watch it (internal, spawned
                     by kanban wave start)
   kanban sync       Write every herdr workspace's project summary into its sidebar rows (plugin hook)
+  kanban setup [--wait]
+                    Add the keybinding and sidebar rows to herdr's config ($HERDR_CONFIG_PATH, else
+                    ~/.config/herdr/config.toml), check and reload it; --wait waits for a key at the
+                    end (the spec-kanban-setup action)
   kanban --version  Print the version
 `
 
@@ -172,6 +176,24 @@ func main() {
 		cfg, _ := config.Load(config.Dir(herdr.Exec)) // the Board and kanban start show a broken config
 		detect, sourceFor := sources(cfg)
 		err = refresh(dir, herdr.Exec, detect, sourceFor, gitCLI)
+	case "setup":
+		if len(os.Args) > 3 || len(os.Args) == 3 && os.Args[2] != "--wait" {
+			fmt.Fprintf(os.Stderr, "kanban: setup takes no argument but --wait\n\n%s", usage)
+			os.Exit(2)
+		}
+		var path string
+		if path, err = herdrConfigPath(); err == nil {
+			err = setup(path, os.Stdout, herdr.Exec, time.Now())
+		}
+		if len(os.Args) == 3 {
+			if err != nil {
+				fmt.Println("kanban:", err)
+			}
+			waitKey("\nPress any key to close.")
+			if err != nil {
+				os.Exit(1) // already shown
+			}
+		}
 	case "--version":
 		fmt.Println(versionString())
 	case "-h", "--help", "":

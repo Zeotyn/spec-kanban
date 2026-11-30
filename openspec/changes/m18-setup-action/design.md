@@ -16,7 +16,7 @@ See proposal.md for why.
 ## Decisions
 
 ### D1: Edit the file as text, verify with herdr
-A small package (`internal/herdrconf`) finds tables and keys by line: table headers (`[ui]`, `[ui.sidebar.spaces]`, `[[keys.command]]`), `key = value` lines inside them and the `rows = [ … ]` array up to its closing bracket. It inserts lines and never rewrites lines it did not add, so comments and order stay. Correctness is checked by `herdr config check` afterwards, with the backup restored on failure.
+A small package (`internal/herdrconf`) finds tables and keys by line: table headers (`[ui]`, `[ui.sidebar.spaces]`, `[[keys.command]]`), `key = value` lines inside them and the `rows = [ … ]` array up to its closing bracket. It inserts lines and never rewrites lines it did not add, so comments and order stay. Correctness is checked by `herdr config check` afterwards, with the backup restored on failure. The check also runs before the edit: it exits 1 on warnings such as an unknown key, so only a failure with other output than before counts.
 Alternative: a TOML library. That lost because it is a new dependency and re-encoding drops the user's comments and layout.
 
 ### D2: What counts as "already there"
