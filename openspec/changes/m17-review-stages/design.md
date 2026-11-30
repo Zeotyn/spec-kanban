@@ -37,5 +37,6 @@ Like the attention marker: readers combine the record with herdr's agents (`star
 
 - [An agent does not report] → No stage line, as today. The sentence is short and placed before the Escalation sentence; if agents ignore it in practice, the instructions in `config.json` can repeat it.
 - [An agent reports out of order, e.g. `fix` before any `review`] → Recorded as is (`fix` without a round shows as `fix`); the line still says where it is.
+- [The agent settles with all tasks checked while in `fix` or `review`] → The watcher hands it off as before and records `handoff`; the stage line follows the Handoff, which this change does not alter.
 - [Cards of different height in one column] → Accepted: only Cards with a stage get the extra line. While any Card shows one, a column holds as many Cards as fit at the taller height, and a click finds its Card by adding up the heights above it.
 - [Empty `$kanban_stage` row in herdr] → If herdr shows a cleared token as an empty row, the snippet places the row so an empty one costs one blank line; checked in the smoke test.

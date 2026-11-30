@@ -424,10 +424,10 @@ func fail(run herdr.Runner, step, proj, change string, err error) {
 	run("notification", "show", "spec-kanban: "+step+" failed", "--body", err.Error()+"\n\nDetails: kanban failures")
 }
 
-// launch clears the stage of change, runs start.Launch and reports a failure with fail. A Start from
-// the Board is then watched.
+// launch prepares the agent's first reports, runs start.Launch and reports a failure with fail. A
+// Start from the Board is then watched.
 func launch(change, pane, tab, kind, prompt string, run herdr.Runner) error {
-	cache.ClearStage(cache.UserDir(), os.Getenv("KANBAN_PROJECT"), change) // before the agent may report one
+	reportable(os.Getenv("KANBAN_PROJECT"), change, os.Getenv("KANBAN_MAIN_PANE"))
 	if err := start.Launch(change, kind, prompt, pane, tab, run); err != nil {
 		fail(run, "start", os.Getenv("KANBAN_PROJECT"), change, err)
 		return err
@@ -462,6 +462,17 @@ func watch(proj, change, mainPane, base string, resumed bool, run herdr.Runner) 
 		Clear:     func() { cache.ClearMark(user, proj, change) },
 		HandedOff: func() { _ = cache.WriteStage(user, proj, change, "handoff") }, // a lost stage only hides the line
 	}, run, git)
+}
+
+// reportable clears the stage of change of proj and records its Main pane before its agent starts,
+// which may run kanban stage at once: that finds proj through the Main record. Only for the Board
+// (proj set); watch records the Main pane again for a resume.
+func reportable(proj, change, mainPane string) {
+	if proj != "" {
+		user := cache.UserDir()
+		cache.ClearStage(user, proj, change)
+		_ = cache.WriteMain(user, proj, change, mainPane) // a lost record only puts the stage in the worktree
+	}
 }
 
 // runCommand runs start.Launch with command and reports a failure with fail; nothing watches the agent.

@@ -328,6 +328,11 @@ func TestWaveMember(t *testing.T) {
 	var calls []string
 	run := func(args ...string) ([]byte, error) {
 		calls = append(calls, strings.Join(args, " "))
+		if args[0] == "agent" && args[1] == "prompt" {
+			if got, _ := cache.ReadMain(cache.UserDir(), w.Project, "c4-foo"); got != w.Coordinator {
+				t.Error("the Main record must exist before the prompt: kanban stage finds the Project through it")
+			}
+		}
 		if args[0] == "agent" && args[1] == "get" {
 			return nil, errors.New("agent_not_found") // the agent went away: watching ends
 		}

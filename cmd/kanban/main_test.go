@@ -229,6 +229,11 @@ func TestLaunchWatches(t *testing.T) {
 		if args[0] == "agent" && args[1] == "start" && cache.ReadStages(dir, proj) != nil {
 			t.Error("New Start: the stage must be cleared before the agent starts, which may report one at once")
 		}
+		if args[0] == "agent" && args[1] == "prompt" {
+			if got, _ := cache.ReadMain(dir, proj, "m1-board-view"); got != "w1:p9" {
+				t.Error("the Main record must exist before the prompt: kanban stage finds the Project through it")
+			}
+		}
 		if args[0] == "agent" && args[1] == "get" {
 			return nil, errors.New("agent_not_found") // the agent went away: watching ends
 		}

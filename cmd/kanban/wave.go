@@ -196,7 +196,7 @@ func waveMember(proj string, n int, change, pane, kind, prompt string, run herdr
 	w, ok := cache.FindWave(cache.UserDir(), n, proj)
 	err := fmt.Errorf("unknown wave %d", n)
 	if ok {
-		cache.ClearStage(cache.UserDir(), w.Project, change) // before the agent may report one
+		reportable(w.Project, change, w.Coordinator)
 		err = start.LaunchUnfocused(change, kind, prompt, pane, run)
 	}
 	if err != nil {
