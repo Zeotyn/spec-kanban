@@ -29,4 +29,4 @@
 
 ## 6. Check
 
-- [ ] 6.1 `go test -race ./...`, `go vet ./...`, `gofmt -l .` clean; `openspec validate --strict m19-base-from-head`
+- [x] 6.1 `go test -race ./...`, `go vet ./...`, `gofmt -l .` clean; `openspec validate --strict m19-base-from-head`
