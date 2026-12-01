@@ -231,6 +231,41 @@ func TestMainPaneUnreadable(t *testing.T) {
 	}
 }
 
+func TestBaseRecord(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	if got, ok := ReadBase(dir, project, "m1"); got != "" || ok {
+		t.Errorf("missing: got %q, %v", got, ok)
+	}
+	if got := ReadBases(dir, project); len(got) != 0 {
+		t.Errorf("missing: got %v", got)
+	}
+	for _, w := range []struct{ project, change, ref string }{
+		{project, "m1", "main"}, {project, "m1", "develop"}, {project, "m2", "wave-3"}, {"/other", "m1", "release/2.x"},
+	} {
+		if err := WriteBase(dir, w.project, w.change, w.ref); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, ok := ReadBase(dir, project, "m1"); got != "develop" || !ok {
+		t.Errorf("replaced: got %q, %v", got, ok)
+	}
+	if got, _ := ReadBase(dir, "/other", "m1"); got != "release/2.x" {
+		t.Errorf("other project: got %q", got)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "bases", hash(project), "m3"), 0o755); err != nil { // a directory cannot be read as a file
+		t.Fatal(err)
+	}
+	if got, ok := ReadBase(dir, project, "m3"); got != "" || ok {
+		t.Errorf("unreadable: got %q, %v", got, ok)
+	}
+	if got, want := ReadBases(dir, project), map[string]string{"m1": "develop", "m2": "wave-3"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("ReadBases = %v, want %v", got, want)
+	}
+	if _, ok := ReadBase("", project, "m1"); ok || ReadBases("", project) != nil || WriteBase("", project, "m1", "main") == nil {
+		t.Error(`empty dir: want nothing and an error`)
+	}
+}
+
 func TestMarks(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "state")
 	if got := ReadMarks(dir, project); len(got) != 0 {

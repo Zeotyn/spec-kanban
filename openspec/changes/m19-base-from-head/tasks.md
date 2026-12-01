@@ -5,8 +5,8 @@
 
 ## 2. Base record
 
-- [ ] 2.1 Test first: `cache.WriteBase`/`ReadBase`/`ReadBases` round trip, replace, missing and unreadable records, Projects kept apart
-- [ ] 2.2 Implement the record under `bases/<hash(project)>/<change>` in the user state directory, written atomically
+- [x] 2.1 Test first: `cache.WriteBase`/`ReadBase`/`ReadBases` round trip, replace, missing and unreadable records, Projects kept apart
+- [x] 2.2 Implement the record under `bases/<hash(project)>/<change>` in the user state directory, written atomically
 
 ## 3. Start records the base
 
