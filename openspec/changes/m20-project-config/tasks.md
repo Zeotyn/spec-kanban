@@ -1,13 +1,13 @@
 ## 1. Layered parsing
 
-- [ ] 1.1 Test first: splitting `Parse` into decode and build keeps every existing `config_test.go` case green
-- [ ] 1.2 Split `Parse` into `decode` (JSON, unknown keys, types) and `build` (rules, defaults); `Parse` = decode + build
-- [ ] 1.3 Test first: merging a Project raw over a global raw per key, `wave.size` on its own, `prompt` from the Project ignoring global `instructions`, `hide: []` and `worktree: true` overriding global values
+- [x] 1.1 Test first: splitting `Parse` into decode and build keeps every existing `config_test.go` case green
+- [x] 1.2 Split `Parse` into `decode` (JSON, unknown keys, types) and `build` (rules, defaults); `Parse` = decode + build
+- [x] 1.3 Test first: merging a Project raw over a global raw per key, `wave.size` on its own, `prompt` from the Project ignoring global `instructions`, `hide: []` and `worktree: true` overriding global values
 
 ## 2. Project file
 
-- [ ] 2.1 Test first: `LoadFor(dir, project)` with no Project file, a matching one, a `project` mismatch (treated as missing), a missing `project` key, an unknown key, invalid JSON, a broken global plus a good Project file, both broken (warning names both)
-- [ ] 2.2 Implement `LoadFor` reading `dir/projects/<hash>.json` (first 16 hex digits of SHA-256 of the cleaned absolute path) and the `project` key accepted only there
+- [x] 2.1 Test first: `LoadFor(dir, project)` with no Project file, a matching one, a `project` mismatch (treated as missing), a missing `project` key, an unknown key, invalid JSON, a broken global plus a good Project file, both broken (warning names both)
+- [x] 2.2 Implement `LoadFor` reading `dir/projects/<hash>.json` (first 16 hex digits of SHA-256 of the cleaned absolute path) and the `project` key accepted only there
 
 ## 3. Callers
 

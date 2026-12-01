@@ -4,6 +4,8 @@ package config
 import (
 	"bytes"
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -58,44 +60,66 @@ func (c Config) PromptFor(change, def string) string {
 // errIgnored is the one problem Parse reports with the settings kept.
 var errIgnored = errors.New("instructions is ignored because prompt is set")
 
+// raw is a decoded config file: nil for a key left out, an empty Hide for "hide": [].
+type raw struct {
+	Project      *string  `json:"project"` // only in a Project config
+	Agent        *string  `json:"agent"`
+	Prompt       *string  `json:"prompt"`
+	Instructions *string  `json:"instructions"`
+	Hide         []string `json:"hide"`
+	Worktree     *bool    `json:"worktree"`
+	Base         *string  `json:"base"`
+	Commit       *bool    `json:"commit"`
+	Source       *string  `json:"source"`
+	Wave         *struct {
+		Size *int `json:"size"`
+	} `json:"wave"`
+}
+
 // Parse decodes and validates a config file; on any problem it returns Default and the problem,
 // except errIgnored, which comes with the parsed settings.
 func Parse(b []byte) (Config, error) {
-	var raw struct {
-		Agent        *string  `json:"agent"`
-		Prompt       *string  `json:"prompt"`
-		Instructions *string  `json:"instructions"`
-		Hide         []string `json:"hide"`
-		Worktree     *bool    `json:"worktree"`
-		Base         *string  `json:"base"`
-		Commit       *bool    `json:"commit"`
-		Source       *string  `json:"source"`
-		Wave         *struct {
-			Size *int `json:"size"`
-		} `json:"wave"`
+	r, err := decode(b)
+	if err == nil && r.Project != nil {
+		err = errors.New("project belongs in a Project config only")
 	}
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&raw); err != nil {
+	if err != nil {
 		return Default(), err
 	}
+	return build(r)
+}
+
+// decode reads a config file's JSON: unknown keys, wrong types and trailing data are errors.
+func decode(b []byte) (raw, error) {
+	var r raw
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&r); err != nil {
+		return raw{}, err
+	}
 	if dec.Decode(new(any)) != io.EOF {
-		return Default(), errors.New("data after the JSON object")
+		return raw{}, errors.New("data after the JSON object")
 	}
+	return r, nil
+}
+
+// build applies the rules to r on top of Default: Default and the problem when one breaks, the
+// settings and errIgnored when prompt makes instructions ignored.
+func build(r raw) (Config, error) {
 	cfg := Default()
-	if raw.Agent != nil {
-		if !slices.Contains(Kinds, *raw.Agent) {
-			return Default(), fmt.Errorf("agent %q is not a herdr agent kind", *raw.Agent)
+	if r.Agent != nil {
+		if !slices.Contains(Kinds, *r.Agent) {
+			return Default(), fmt.Errorf("agent %q is not a herdr agent kind", *r.Agent)
 		}
-		cfg.Agent = *raw.Agent
+		cfg.Agent = *r.Agent
 	}
-	if raw.Prompt != nil {
-		if !strings.Contains(*raw.Prompt, "{change}") {
-			return Default(), fmt.Errorf("prompt %q lacks {change}", *raw.Prompt)
+	if r.Prompt != nil {
+		if !strings.Contains(*r.Prompt, "{change}") {
+			return Default(), fmt.Errorf("prompt %q lacks {change}", *r.Prompt)
 		}
-		cfg.Prompt = *raw.Prompt
+		cfg.Prompt = *r.Prompt
 	}
-	for _, name := range raw.Hide {
+	for _, name := range r.Hide {
 		p := work.Draft
 		for p <= work.Archived && !strings.EqualFold(p.String(), name) {
 			p++
@@ -108,62 +132,129 @@ func Parse(b []byte) (Config, error) {
 	if !slices.Contains(cfg.Hide[:], false) {
 		return Default(), errors.New("hide: all phases hidden")
 	}
-	if raw.Worktree != nil {
-		cfg.Worktree = *raw.Worktree
+	if r.Worktree != nil {
+		cfg.Worktree = *r.Worktree
 	}
-	if raw.Base != nil {
-		if *raw.Base == "" {
+	if r.Base != nil {
+		if *r.Base == "" {
 			return Default(), errors.New("base is empty")
 		}
-		cfg.Base = *raw.Base
+		cfg.Base = *r.Base
 	}
-	if raw.Commit != nil {
-		cfg.Commit = *raw.Commit
+	if r.Commit != nil {
+		cfg.Commit = *r.Commit
 	}
-	if raw.Source != nil {
-		if *raw.Source != "openspec" && *raw.Source != "speckit" {
-			return Default(), fmt.Errorf("source %q is not openspec or speckit", *raw.Source)
+	if r.Source != nil {
+		if *r.Source != "openspec" && *r.Source != "speckit" {
+			return Default(), fmt.Errorf("source %q is not openspec or speckit", *r.Source)
 		}
-		cfg.Source = *raw.Source
+		cfg.Source = *r.Source
 	}
-	if raw.Wave != nil && raw.Wave.Size != nil {
-		if *raw.Wave.Size < 2 {
+	if r.Wave != nil && r.Wave.Size != nil {
+		if *r.Wave.Size < 2 {
 			return Default(), errors.New("wave.size must be at least 2")
 		}
-		cfg.WaveSize = *raw.Wave.Size
+		cfg.WaveSize = *r.Wave.Size
 	}
-	if raw.Instructions != nil && *raw.Instructions != "" {
+	if r.Instructions != nil && *r.Instructions != "" {
 		if cfg.Prompt != "" {
 			return cfg, errIgnored
 		}
-		cfg.Instructions = *raw.Instructions
+		cfg.Instructions = *r.Instructions
 	}
 	return cfg, nil
+}
+
+// over is r with every key p sets replaced by p's; wave.size counts as its own key.
+func (r raw) over(p raw) raw {
+	r.Agent = cmp.Or(p.Agent, r.Agent)
+	r.Prompt = cmp.Or(p.Prompt, r.Prompt)
+	r.Instructions = cmp.Or(p.Instructions, r.Instructions)
+	if p.Hide != nil {
+		r.Hide = p.Hide
+	}
+	r.Worktree = cmp.Or(p.Worktree, r.Worktree)
+	r.Base = cmp.Or(p.Base, r.Base)
+	r.Commit = cmp.Or(p.Commit, r.Commit)
+	r.Source = cmp.Or(p.Source, r.Source)
+	if p.Wave != nil && p.Wave.Size != nil {
+		r.Wave = p.Wave
+	}
+	return r
 }
 
 // Load reads config.json in dir. A missing file or an empty dir gives Default and no warning,
 // errIgnored the parsed settings and a warning naming the file, any other problem Default and a
 // warning naming the file.
-func Load(dir string) (Config, error) {
+func Load(dir string) (Config, error) { return LoadFor(dir, "") }
+
+// LoadFor is Load layered with the Project config of project in dir (none when project is ""): each
+// key it sets wins over config.json. A Project config for another path counts as missing; a broken
+// one is ignored with a warning naming it, joined to config.json's on one line.
+func LoadFor(dir, project string) (Config, error) {
 	if dir == "" {
 		return Default(), nil
 	}
 	path := filepath.Join(dir, "config.json")
-	b, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return Default(), nil
+	global, _, err := read(path)
+	if err == nil && global.Project != nil {
+		err = errors.New("project belongs in a Project config only")
 	}
+	var warns []string
 	if err == nil {
-		var cfg Config
-		cfg, err = Parse(b)
+		_, err = build(global)
+	}
+	switch {
+	case errors.Is(err, errIgnored):
+		warns = append(warns, fmt.Sprintf("%s: %v", path, err))
+	case err != nil:
+		global = raw{}
+		warns = append(warns, fmt.Sprintf("%s: %v, using defaults", path, err))
+	}
+	r := global
+	if project != "" {
+		project = filepath.Clean(project)
+		path := filepath.Join(dir, "projects", hash(project)+".json")
+		p, found, err := read(path)
+		if found && err == nil && p.Project == nil {
+			err = errors.New("project is missing")
+		}
+		if err == nil {
+			_, err = build(p)
+		}
 		switch {
-		case err == nil:
-			return cfg, nil
-		case errors.Is(err, errIgnored):
-			return cfg, fmt.Errorf("%s: %w", path, err)
+		case err != nil && !errors.Is(err, errIgnored):
+			warns = append(warns, fmt.Sprintf("%s: %v, using the global settings", path, err))
+		case p.Project != nil && filepath.Clean(*p.Project) == project:
+			r = global.over(p)
+			if _, err := build(r); errors.Is(err, errIgnored) && len(warns) == 0 {
+				warns = append(warns, fmt.Sprintf("%s: %v", path, err))
+			}
 		}
 	}
-	return Default(), fmt.Errorf("%s: %w, using defaults", path, err)
+	cfg, _ := build(r)
+	if len(warns) > 0 {
+		return cfg, errors.New(strings.Join(warns, "; "))
+	}
+	return cfg, nil
+}
+
+// read decodes the file at path; a missing file is an empty raw, not found.
+func read(path string) (r raw, found bool, err error) {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return raw{}, false, nil
+	}
+	if err == nil {
+		r, err = decode(b)
+	}
+	return r, true, err
+}
+
+// hash names the Project config of project, as internal/cache names its files.
+func hash(project string) string {
+	sum := sha256.Sum256([]byte(project))
+	return hex.EncodeToString(sum[:])[:16]
 }
 
 // File is config.json in dir, created holding {} together with dir when missing; an error when dir is "".
