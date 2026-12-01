@@ -900,6 +900,10 @@ func TestRun(t *testing.T) {
 			if !reflect.DeepEqual(h.calls, tt.want) {
 				t.Errorf("herdr calls\n got %q\nwant %q", h.calls, tt.want)
 			}
+			var n interface{ Notice() bool }
+			if busy := strings.HasSuffix(tt.wantErr, "wait until it is idle"); busy != (errors.As(err, &n) && n.Notice()) {
+				t.Errorf("a busy agent is a notice for the Board, other errors are not: %v", err)
+			}
 		})
 	}
 }

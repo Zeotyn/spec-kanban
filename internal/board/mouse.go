@@ -235,9 +235,15 @@ func (m Model) press(k string) (Model, tea.Cmd) {
 }
 
 // mouse handles a press of a mouse button; releases and motion are ignored, and so is everything while
-// the filter prompt or S's line is open, the wave question is asked or a Start runs.
+// the filter prompt or S's line is open or a Start runs. A click closes the wave box or the failure box.
 func (m Model) mouse(msg tea.MouseMsg) (Model, tea.Cmd) {
-	if msg.Action != tea.MouseActionPress || m.prompting || m.startFor != "" || m.asking || m.starting != "" {
+	if msg.Action != tea.MouseActionPress || m.prompting || m.startFor != "" || m.starting != "" {
+		return m, nil
+	}
+	if m.asking || m.failed != "" { // a trackpad swipe of wheel events must not close it
+		if !tea.MouseEvent(msg).IsWheel() {
+			m.asking, m.failed = false, ""
+		}
 		return m, nil
 	}
 	if m.help { // a click closes it; a trackpad swipe of wheel events would close it and scroll on

@@ -735,13 +735,92 @@ func TestStartFails(t *testing.T) {
 	m, cmd := pressKey(m, "s")
 	next, quit := m.Update(cmd())
 	m = next.(Model)
-	if quit != nil || !strings.Contains(m.View(), "start failed: claude did not become ready in tab w1:t3") {
-		t.Fatalf("a failed Start must keep the Board and show the error:\n%s", m.View())
+	if quit != nil && quit() == tea.Quit() {
+		t.Fatal("a failed Start must keep the Board")
+	}
+	contains(t, m.View(), "start failed", "claude did not become ready in tab w1:t3", "any key closes")
+	if m = keys(m, "l"); m.nav.col != 1 || m.failed != "" {
+		t.Errorf("the next key only closes the box: col %d, failed %q", m.nav.col, m.failed)
 	}
 	if m = keys(m, "l"); m.nav.col != 2 {
 		t.Error("keys must work again after a failed Start")
 	}
 }
+
+// failing is the view and model after a startedMsg error of the step pressing k on column col runs.
+func failing(t *testing.T, col, k string, err error) Model {
+	t.Helper()
+	m := keys(board(t, 120, 30, fixture), col)
+	starter(&m, err)
+	resumer(&m, "claude", true, err)
+	actor(&m, err, "")
+	m, cmd := pressKey(m, k)
+	return send(m, cmd())
+}
+
+func TestFailureBox(t *testing.T) {
+	for _, tt := range []struct{ col, key, step string }{
+		{"2", "s", "start"}, {"4", "s", "resume"}, {"4", "v", "verify"}, {"4", "a", "archive"},
+	} {
+		long := "git: fatal: '/x/proj-worktrees/m1-phase-derivation' already exists and is not an empty directory, so it cannot be used"
+		m := failing(t, tt.col, tt.key, errors.New(long))
+		v := m.View()
+		contains(t, v, "╭", tt.step+" failed", "any key closes", "already exists", "cannot be used")
+		for _, l := range strings.Split(v, "\n") {
+			if lipgloss.Width(l) > 120 {
+				t.Errorf("%s: the error must wrap inside the box:\n%s", tt.step, v)
+			}
+		}
+		if w := lipgloss.Width(v[strings.Index(v, "╭") : strings.Index(v, "╮")+len("╮")]); w > 60 {
+			t.Errorf("%s: the box is %d cells wide, want at most 60", tt.step, w)
+		}
+		if strings.HasSuffix(v, "failed: "+long) {
+			t.Errorf("%s: the error goes to the box, not the footer", tt.step)
+		}
+	}
+}
+
+func TestFailureBoxNarrow(t *testing.T) {
+	m := keys(board(t, 40, 30, fixture), "2")
+	starter(&m, errors.New("a long error that must wrap at the narrow view's width"))
+	m, cmd := pressKey(m, "s")
+	v := send(m, cmd()).View()
+	if w := lipgloss.Width(v[strings.Index(v, "╭") : strings.Index(v, "╮")+len("╮")]); w > 36 {
+		t.Errorf("the box is %d cells wide, want at most the width minus 4:\n%s", w, v)
+	}
+}
+
+func TestFailureBoxTall(t *testing.T) { // a hook's 60 lines must not push the header and the title off
+	m := keys(board(t, 120, 24, fixture), "2")
+	starter(&m, errors.New("commit failed:"+strings.Repeat("\nhook output", 60)))
+	m, cmd := pressKey(m, "s")
+	v := send(m, cmd()).View()
+	if h := lipgloss.Height(v); h > 24 {
+		t.Errorf("the view is %d lines high, want at most 24:\n%s", h, v)
+	}
+	contains(t, v, "start failed", "commit failed:", "any key closes")
+}
+
+func TestFailureBoxClose(t *testing.T) {
+	m := failing(t, "2", "s", errors.New("no tab"))
+	if next, cmd := mouse(m, 30, 5, tea.MouseButtonLeft); cmd != nil || next.failed != "" || next.nav.sel[1] != 0 || next.nav.col != 1 {
+		t.Errorf("a click only closes the box: failed %q, nav %v", next.failed, next.nav)
+	}
+	if next, cmd := mouse(m, 30, 5, tea.MouseButtonWheelDown); cmd != nil || next.failed == "" {
+		t.Error("the wheel keeps the box")
+	}
+	if _, cmd := pressKey(m, "q"); cmd != nil {
+		t.Error("q only closes the box")
+	}
+	if _, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlC}); cmd == nil || cmd() != tea.Quit() {
+		t.Error("ctrl+c closes the Board")
+	}
+}
+
+// notice is an error the Board keeps in the footer.
+type notice struct{ error }
+
+func (notice) Notice() bool { return true }
 
 func TestStartFailsLooksUpAgents(t *testing.T) {
 	m := keys(board(t, 120, 30, fixture), "2")
@@ -823,8 +902,8 @@ func TestResumeFails(t *testing.T) {
 	resumer(&m, "claude", true, errors.New("no session"))
 	m, cmd := pressKey(m, "s")
 	next, quit := m.Update(cmd())
-	if m = next.(Model); quit != nil || !strings.Contains(m.View(), "start failed: no session") {
-		t.Errorf("a failed resume must keep the Board and show the error:\n%s", m.View())
+	if m = next.(Model); quit != nil || !strings.Contains(m.View(), "resume failed") || !strings.Contains(m.View(), "no session") {
+		t.Errorf("a failed resume must keep the Board and show the error in the box:\n%s", m.View())
 	}
 }
 
@@ -933,11 +1012,11 @@ func TestVerifyArchive(t *testing.T) {
 
 func TestVerifyBusy(t *testing.T) {
 	m := keys(board(t, 120, 30, fixture), "4")
-	actor(&m, errors.New("m0-spike-agent-start is working: wait until it is idle"), "")
+	actor(&m, fmt.Errorf("check: %w", notice{errors.New("m0-spike-agent-start is working: wait until it is idle")}), "")
 	m.agents = func() (map[string]bool, map[string]bool, map[string]work.Stage, error) { return nil, nil, nil, nil }
 	m, cmd := pressKey(m, "v")
 	next, cmd := m.Update(cmd())
-	if m = next.(Model); !strings.HasSuffix(m.View(), "\nm0-spike-agent-start is working: wait until it is idle") {
+	if m = next.(Model); !strings.HasSuffix(m.View(), "\ncheck: m0-spike-agent-start is working: wait until it is idle") || m.failed != "" {
 		t.Fatalf("a failed act shows its error as the notice:\n%s", m.View())
 	}
 	if cmd == nil {

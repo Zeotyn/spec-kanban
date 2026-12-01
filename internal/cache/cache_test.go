@@ -332,13 +332,24 @@ func TestUserDirIgnoresPluginStateDir(t *testing.T) {
 	}
 }
 
+func TestWaveBeforeM22(t *testing.T) { // no reasons, Handoff or watcher: zero values
+	dir := filepath.Join(t.TempDir(), "state")
+	if err := writeAtomic(waves(dir, project), "1.json", []byte(`{"project":"`+project+`","number":1,"members":["a","b"],"dropped":["b"]}`)); err != nil {
+		t.Fatal(err)
+	}
+	got := ReadWaves(dir, project)
+	if len(got) != 1 || got[0].Reasons != nil || got[0].HandedOff || got[0].Watcher != 0 || !reflect.DeepEqual(got[0].Dropped, []string{"b"}) {
+		t.Errorf("got %+v", got)
+	}
+}
+
 func TestWaves(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "state")
 	if got := ReadWaves(dir, project); got != nil {
 		t.Errorf("missing: got %v", got)
 	}
 	w2 := Wave{Project: project, Number: 2, Branch: "wave-2", Path: "/wt/wave-2", Base: "main", Coordinator: "w2:p1", Main: "w1:p1",
-		Members: []string{"f5-bar", "c4-foo"}, Dropped: []string{"c4-foo"}}
+		Members: []string{"f5-bar", "c4-foo"}, Dropped: []string{"c4-foo"}, Reasons: map[string]string{"c4-foo": "API conflicts"}, HandedOff: true, Watcher: 4242}
 	w1 := Wave{Project: project, Number: 1, Branch: "wave-1", Path: "/wt/wave-1", Members: []string{"m1"}, Finished: true}
 	other := Wave{Project: "/other", Number: 1, Branch: "wave-1", Path: "/wt2/wave-1", Members: []string{"x"}}
 	for _, w := range []Wave{w2, w1, other} {

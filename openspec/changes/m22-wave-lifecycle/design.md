@@ -24,7 +24,8 @@ See proposal.md for motivation. How waves work today:
 1. **The coordinator watch is a small loop, not `start.Watch`.** `Watch` is built around a Change: it loads tasks, checks the checkout, sends Stalls and records sessions. The coordinator's finished condition is the wave record, not tasks. A separate `start.WatchCoordinator(name, settled func() (finished bool), handoff func(pane string), run)` is about 25 lines and reuses `agent wait`/`getAgent`:
    1. Wait until the agent settles, as `Watch` does.
    2. Re-read the wave record. If the wave is finished and the Handoff has not gone out, record the Handoff as sent, run `pane close`, then `Tell(run, main, pane, text)`. If no Main agent takes the prompt, show the notification `spec-kanban: wave <N> finished`.
-   3. Otherwise wait for `working` and loop.
+   3. Otherwise re-read the agent (as `Watch` does, to catch a turn that passed meanwhile), wait for `working` and loop.
+   4. When the coordinator goes away (tab closed, herdr gone), read the record once more: a wave finished but not handed off still gets its prompt, without the pane close. On exit the watcher sets `Watcher` back to 0.
 
    It runs in the detached `wave-launch` process right after `LaunchUnfocused`, the same way `waveMember` runs `watch`. *Alternative:* generalise `Watch` with a `finished` callback. That touches every member and Start path for a different trigger, so it was rejected.
 
@@ -50,13 +51,15 @@ See proposal.md for motivation. How waves work today:
 
 6. **Which errors go to the box.** Every `startedMsg` error goes to the box, except precondition errors. The Board already sets those as notices before it runs anything: not in Review, has no, Draft, Archived, wave Blocked, only Ready, wave size. The busy-agent error comes back through `act`'s `startedMsg`. It is wrapped in a small `notice` error type in `cmd/kanban` (`errors.As`), and the Board keeps it in the footer. The Board learns the type through a `board.Notice` interface, `interface{ Notice() bool }`, so that `internal/board` does not import `cmd`.
 
-7. **Logging box failures.** The Board's callbacks wrap their error. `startOne`, `act`, resume and `boardWave.Start` call `cache.AppendFailure` with step `start`, `run`, `resume` or `wave` before they return a non-notice error. Then `cache.WriteOpened(user, proj, now)` records the failure as seen, so "Unseen failure on opening" does not repeat it. This stays in `cmd/kanban`, next to `fail`, as a `logFailure(step, proj, change, err)` that `fail` also calls.
+7. **Logging box failures.** The Board's callbacks wrap their error. `startOne`, `act`, resume and `boardWave.Start` call `cache.AppendFailure` with step `start`, `run`, `resume` or `wave` before they return a non-notice error. The record carries `Shown: true`, and "Unseen failure on opening" skips shown records. Moving the opening time instead would also hide older unseen failures and break the config-warning rule. This stays in `cmd/kanban`, next to `fail`, as `shown(step, proj, change, err)`.
 
 ## Risks / Trade-offs
 
 - [The coordinator never settles after `wave finish`, for example because it keeps working] → The pane stays open until it does. That is correct: it has not ended its turn.
 - [PID reuse makes a dead watcher look alive] → No prompt goes out. The user sees the coordinator's end-your-turn line and the open tab. It is rare and needs a reboot between start and finish. Accepted.
 - [Both the watcher and the fallback send] → Avoided because `HandedOff` is set before sending. A torn read across two processes is the same window as the existing wave record writes, so it is accepted.
+- [herdr goes away between `wave finish` and the coordinator's settle] → The watcher records the Handoff and cannot deliver it, since herdr is gone. The prompt is lost, as it was before m22. Accepted.
+- [`agent wait` fails while the coordinator still runs, and the coordinator runs `wave finish` before the watcher clears its pid] → `wave finish` leaves the prompt to a watcher that is exiting. It needs a herdr glitch in a window of one file read. Accepted.
 - [The Board now runs the worktree creation for a wave, so it stays open longer, about 1 to 2 s] → The same cost Start already has. The box says `starting wave…` meanwhile.
 - [A wave record written before m22 has no `Watcher`] → It is treated as dead, which gives today's behaviour plus the close step.
 

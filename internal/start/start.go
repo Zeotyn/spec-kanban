@@ -87,7 +87,7 @@ func PrepareUnfocused(project, change string, wt Worktree, run herdr.Runner, src
 func Run(project, change, command string, wt Worktree, run herdr.Runner, src work.Source, git herdr.Runner) (pane, tab string, err error) {
 	return prepare(project, change, wt, run, src, git, func(status, tab string) error {
 		if status != "idle" && status != "done" { // done: its turn ended, not yet seen
-			return fmt.Errorf("%s is %s: wait until it is idle", change, cmp.Or(status, "unknown"))
+			return notice{fmt.Errorf("%s is %s: wait until it is idle", change, cmp.Or(status, "unknown"))}
 		}
 		if err := step(run, "agent", "prompt", herdr.AgentName(change), command); err != nil {
 			return err
@@ -95,6 +95,11 @@ func Run(project, change, command string, wt Worktree, run herdr.Runner, src wor
 		return step(run, "tab", "focus", tab)
 	})
 }
+
+// notice is an error the Board shows in its footer, not as a failure.
+type notice struct{ error }
+
+func (notice) Notice() bool { return true }
 
 // prepare is Prepare, calling foreground with the agent's status and tab instead of focusing it.
 func prepare(project, change string, wt Worktree, run herdr.Runner, src work.Source, git herdr.Runner, foreground func(status, tab string) error) (pane, tab string, err error) {

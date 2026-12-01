@@ -76,14 +76,15 @@ Usage:
   kanban wave start <N> <change>
                     Start <change> as a member of wave N, branched off wave-<N> and handing off to the
                     coordinator (run by the wave's coordinator, like the other wave commands)
-  kanban wave drop <N> <change>
-                    Take <change> out of wave N; its agent, worktree and branch stay
+  kanban wave drop <N> <change> ["<why>"]
+                    Take <change> out of wave N for the reason why; its agent, worktree and branch stay
   kanban wave escalate <N> <reason>
                     Ask the Main agent for a human's help with wave N
   kanban wave finish <N>
                     Hand wave N to the Main agent once every member is archived on wave-<N> or dropped
-  kanban wave-launch <change>...
-                    Start a wave of the Changes with its coordinator (internal, spawned by the Board)
+  kanban wave-launch <N> <tab>
+                    Launch the coordinator of wave N, prepared by the Board, in tab and watch it until
+                    its Handoff (internal, spawned by the Board)
   kanban wave-member <project> <N> <change> <pane> <kind> <prompt>
                     Start the agent of a member in pane without focus and watch it (internal, spawned
                     by kanban wave start)
@@ -313,8 +314,12 @@ func showBoard(proj string) error {
 		}
 		return spawn("resume", change, pane, tab)
 	}
-	_, err := tea.NewProgram(board.New(proj, func(it work.Item) work.Docs { return src.Docs(proj, it) }, loader(dir, proj, src, git), time.Now, cache.Read(dir, proj), lookup(proj, dir, cache.UserDir(), herdr.Exec, git), startOne,
-		resumable, resume, act, lacking(src), cfg.Hide, notice, versionString(), boardWave(cfg, src, proj)).WithConfig(boardConfig(cfgDir, &cfg, src, proj)), tea.WithAltScreen(), tea.WithMouseCellMotion()).Run()
+	// a failure the Board shows in its box is logged, like one after it closed
+	logStart := func(change string, text *string) error { return shown("start", proj, change, startOne(change, text)) }
+	logResume := func(change string) error { return shown("resume", proj, change, resume(change)) }
+	logAct := func(change string, a work.Action) error { return shown("run", proj, change, act(change, a)) }
+	_, err := tea.NewProgram(board.New(proj, func(it work.Item) work.Docs { return src.Docs(proj, it) }, loader(dir, proj, src, git), time.Now, cache.Read(dir, proj), lookup(proj, dir, cache.UserDir(), herdr.Exec, git), logStart,
+		resumable, logResume, logAct, lacking(src), cfg.Hide, notice, versionString(), boardWave(cfg, src, proj)).WithConfig(boardConfig(cfgDir, &cfg, src, proj)), tea.WithAltScreen(), tea.WithMouseCellMotion()).Run()
 	return err
 }
 
@@ -377,7 +382,7 @@ func boardNotice(warn error, user, proj string, now time.Time) string {
 	}
 	var last *cache.Failure
 	for _, f := range cache.ReadFailures(user) { // oldest first
-		if f.Project == proj && f.Time.After(since) {
+		if f.Project == proj && !f.Shown && f.Time.After(since) {
 			last = &f
 		}
 	}
@@ -482,6 +487,16 @@ func childEnv(env []string) []string {
 func fail(run herdr.Runner, step, proj, change string, err error) {
 	_ = cache.AppendFailure(cache.UserDir(), cache.Failure{Time: time.Now(), Project: proj, Change: change, Step: step, Error: err.Error()})
 	run("notification", "show", "spec-kanban: "+step+" failed", "--body", err.Error()+"\n\nDetails: kanban failures")
+}
+
+// shown returns err of step of change of proj, which the Board shows in its failure box unless it
+// is a notice: such a failure is logged as shown, so no opening of the Board shows it again.
+func shown(step, proj, change string, err error) error {
+	var n board.Notice
+	if err != nil && !(errors.As(err, &n) && n.Notice()) {
+		_ = cache.AppendFailure(cache.UserDir(), cache.Failure{Time: time.Now(), Project: proj, Change: change, Step: step, Error: err.Error(), Shown: true})
+	}
+	return err
 }
 
 // launch prepares the agent's first reports, runs start.Launch and reports a failure with fail. A
