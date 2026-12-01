@@ -1220,9 +1220,24 @@ func TestAge(t *testing.T) {
 
 func TestBoardConfig(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "spec-kanban")
+	proj := t.TempDir()
+	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"}, {"branch", "develop"}, {"tag", "develop"}} {
+		if out, err := gitCLI(proj)(args...); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
 	cfg := config.Default()
-	bc := boardConfig(dir, &cfg, openspec.New(nil), t.TempDir())
-	path, err := bc.Path()
+	bc := boardConfig(dir, &cfg, openspec.New(nil), proj)
+	if got := bc.Branches(); !slices.Equal(got, []string{"develop", "main"}) {
+		t.Errorf("branches %q", got)
+	}
+	if out, err := gitCLI(proj)("switch", "-q", "--detach"); err != nil {
+		t.Fatalf("git switch: %v %s", err, out)
+	}
+	if got := bc.Branches(); !slices.Equal(got, []string{"develop", "main"}) {
+		t.Errorf("a detached HEAD is no branch: %q", got)
+	}
+	path, err := bc.Path(false)
 	if b, _ := os.ReadFile(path); err != nil || string(b) != "{}\n" {
 		t.Fatalf("Path must create {}: %q, %v", b, err)
 	}
@@ -1239,7 +1254,33 @@ func TestBoardConfig(t *testing.T) {
 	if hide, _, warn = bc.Reload(); !strings.Contains(warn, path) || hide[work.Archived] || !reflect.DeepEqual(cfg, config.Default()) {
 		t.Errorf("a broken config: warning %q, cfg %+v", warn, cfg)
 	}
-	if _, err := boardConfig("", &cfg, openspec.New(nil), "").Path(); err == nil {
+	if _, _, _, err := boardConfig("", &cfg, openspec.New(nil), "").Levels(); err == nil {
 		t.Error("no config directory must be an error")
+	}
+}
+
+// TestBoardConfigSave saves the Project level as the settings form does; the next Start uses its base.
+func TestBoardConfigSave(t *testing.T) {
+	dir := t.TempDir()
+	proj := t.TempDir()
+	cfg := config.Default()
+	bc := boardConfig(dir, &cfg, openspec.New(nil), proj)
+	g, p, warn, err := bc.Levels()
+	if err != nil || warn != "" {
+		t.Fatalf("levels: %v %q", err, warn)
+	}
+	p.Set("base", "develop")
+	if err := bc.Save(nil, &p); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "config.json")); !os.IsNotExist(err) {
+		t.Errorf("the global level was not changed and must not be written: %v", err)
+	}
+	if g, p, _, _ = bc.Levels(); g.Get("base") != nil || p.Get("base") != "develop" {
+		t.Errorf("levels after the save: %+v %+v", g, p)
+	}
+	bc.Reload()
+	if cfg.Base != "develop" {
+		t.Errorf("the next Start must use the Project's base, cfg %+v", cfg)
 	}
 }

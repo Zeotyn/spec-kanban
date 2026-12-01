@@ -6,7 +6,7 @@ Board
   ctrl+d/u     half page down/up                       
   1-5          column by number                        
   enter        details                                 
-  e/c          edit tasks, edit the config             
+  e/c          edit tasks, settings                    
   s/S/v/a      start, adjusted start, verify, archive  
   space        mark for a wave                         
   / n/N        filter by name, next/previous match     

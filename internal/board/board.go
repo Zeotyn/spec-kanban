@@ -14,6 +14,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/zeotyn/spec-kanban/internal/config"
 	"github.com/zeotyn/spec-kanban/internal/detail"
 	"github.com/zeotyn/spec-kanban/internal/editor"
 	"github.com/zeotyn/spec-kanban/internal/herdr"
@@ -29,9 +30,6 @@ const (
 
 // editedMsg reports that the editor started from the Board has exited.
 type editedMsg struct{ err error }
-
-// configEditedMsg reports that the editor started by c has exited.
-type configEditedMsg struct{ err error }
 
 type loadedMsg struct {
 	changes []work.Item
@@ -58,11 +56,15 @@ type Wave struct {
 	Start   func(changes []string) error // starts a wave of the Changes, like start; may be nil
 }
 
-// Config is what the Board needs for S and c; any func may be nil (S's line starts empty, c does nothing).
+// Config is what the Board needs for S and the settings form c opens; any func may be nil (S's line
+// starts empty, c does nothing, base offers no branches, E does nothing).
 type Config struct {
-	Text   func(change string) string                             // the configured text S's line starts with
-	Path   func() (string, error)                                 // config.json, created when missing
-	Reload func() (hide [columns]bool, wave Wave, warning string) // the config read again, "" or its warning
+	Text     func(change string) string                                     // the configured text S's line starts with
+	Levels   func() (global, project config.Raw, warning string, err error) // both levels as on disk, "" or a broken file's warning
+	Save     func(global, project *config.Raw) error                        // writes the levels that are not nil
+	Branches func() []string                                                // the Project's local branches
+	Path     func(project bool) (string, error)                             // a level's file for E, created when missing
+	Reload   func() (hide [columns]bool, wave Wave, warning string)         // the config read again, "" or its warning
 }
 
 // key is a key and what it does, for the help.
@@ -86,7 +88,7 @@ var helpGroups = []struct {
 	keys  []key
 }{
 	{"Board", []key{{"h/l j/k", "column, card"}, {"gg/G", "first/last card"}, {"ctrl+d/u", "half page down/up"}, {"1-5", "column by number"},
-		{"enter", "details"}, {"e/c", "edit tasks, edit the config"},
+		{"enter", "details"}, {"e/c", "edit tasks, settings"},
 		{"s/S/v/a", "start, adjusted start, verify, archive"}, {"space", "mark for a wave"},
 		{"/ n/N", "filter by name, next/previous match"}, {"esc", "clear the filter, else marks, else close"}, {"r/o", "reload, sort by name, date, default"}, {"?/q", "this help, close"},
 		{"✓●○ ■", "stage done, current, to come; stopped"}}},
@@ -146,6 +148,7 @@ type Model struct {
 	waving        bool            // starting is a wave of the marks
 	nav           nav
 	detail        *detail.Model // the open detail view, nil on the Board
+	form          *form         // the open settings form, nil on the Board
 	detailOf      work.Item     // the Change the detail shows, matched by name and archive state
 	stale         bool          // something changed while a load ran; load again when it ends
 	notice        string        // one-line message in place of the footer, cleared by the next key
@@ -209,6 +212,18 @@ func (m Model) reload() tea.Msg {
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m.form != nil {
+		switch msg := msg.(type) {
+		case tea.KeyMsg:
+			return m.formKey(msg)
+		case textEditedMsg:
+			return m.textEdited(msg), nil
+		case rawEditedMsg:
+			return m.rawEdited(msg), nil
+		case tea.MouseMsg:
+			return m, nil
+		}
+	}
 	if msg, ok := msg.(tea.MouseMsg); ok {
 		return m.mouse(msg)
 	}
@@ -317,19 +332,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.notice = "editor failed: " + msg.err.Error()
 		}
 		return m.refresh()
-	case configEditedMsg:
-		if m.config.Reload != nil {
-			var warning string
-			m.hide, m.wave, warning = m.config.Reload()
-			if m.wave.Size > 0 && len(m.marks) > m.wave.Size {
-				m.marks = nil
-			}
-			m.notice = warning
-			m.refilter()
-		}
-		if msg.err != nil {
-			m.notice = "editor failed: " + msg.err.Error()
-		}
 	case tea.KeyMsg:
 		if m.starting != "" { // quitting now would leave a half-started agent behind
 			if msg.String() == "ctrl+c" {
@@ -398,7 +400,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		case k == "c":
 			m.nav.pendingG = false
-			return m.editConfig()
+			return m.openForm()
 		case k == "v" || k == "a":
 			m.nav.pendingG = false
 			if col := m.cols[m.nav.col]; len(col) > 0 {
@@ -637,17 +639,19 @@ func (m Model) startWith(c work.Item, p work.Phase) (Model, tea.Cmd) {
 	return m, nil
 }
 
-// editConfig opens the config in the editor, or explains why not.
-func (m Model) editConfig() (Model, tea.Cmd) {
-	if m.config.Path == nil {
-		return m, nil
+// reloadConfig reads the config again: hidden Phases, the wave and the warning in the footer; marks
+// over a lowered wave size go.
+func (m *Model) reloadConfig() {
+	if m.config.Reload == nil {
+		return
 	}
-	path, err := m.config.Path()
-	if err != nil {
-		m.notice = err.Error()
-		return m, nil
+	var warning string
+	m.hide, m.wave, warning = m.config.Reload()
+	if m.wave.Size > 0 && len(m.marks) > m.wave.Size {
+		m.marks = nil
 	}
-	return m, editor.Open(func(err error) tea.Msg { return configEditedMsg{err} }, path)
+	m.notice = warning
+	m.refilter()
 }
 
 // lacking is why the Source cannot do a, "" when it names its command.
@@ -755,6 +759,9 @@ func (m Model) View() string {
 func (m Model) view() string {
 	if m.help {
 		return m.helpView()
+	}
+	if m.form != nil {
+		return m.formView()
 	}
 	if m.detail != nil {
 		return m.detail.View()

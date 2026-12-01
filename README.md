@@ -61,7 +61,7 @@ It opens a popup that adds what the plugin needs to herdr's `config.toml` (`$HER
 | `1`–`5` / `1`–`4`, `Tab` | jump to column | switch tab |
 | `Enter` | open details | – |
 | `e` | edit `tasks.md` | edit the shown document |
-| `c` | edit `config.json` in `$EDITOR`, then reload it (see [Settings](#settings)) | – |
+| `c` | open the settings form (see [Settings](#settings)) | – |
 | `r` | reload | – |
 | `o` | sort the open columns by name, by creation date, then back to default | – |
 | `s` | start the Change in a new agent tab in its worktree; with 2 or more marks, start a [wave](#waves) | – |
@@ -168,7 +168,18 @@ A directory with both `.specify` and `specs` is a Spec Kit Project; its Work ite
 
 ## Settings
 
-Settings live in `config.json` in the plugin's config directory, which `herdr plugin config-dir spec-kanban` prints. `c` on the Board opens it in `$EDITOR` (`vi` when unset), creating it as `{}` when it does not exist. The file is optional; every key is too:
+`c` on the Board opens a settings form. It lists all nine settings with their value, where it comes from (`project`, `global` or `default`) and a help text for the selected row.
+
+- `tab` switches between the Global level and the Project level (shown by the Project's name); `j`/`k` select a row.
+- `space` toggles an on/off setting; on the `hide` row it hides or shows the Phase selected with `←`/`→` (one Phase must stay shown). `←`/`→` (`h`/`l`) step through the choices of `agent` (automatic, then the agent kinds), `source` (automatic, `openspec`, `speckit`) and `base` (current branch, then the Project's local branches), and change `wave.size` (never below 2).
+- `⏎` on `instructions` or `prompt` opens the value alone in `$EDITOR` (`vi` when unset). Trailing line breaks are dropped, an empty value unsets it, and a `prompt` without `{change}` is refused. While `prompt` applies, the `instructions` row is dimmed: `ignored because prompt is set`.
+- `⌫` unsets the row on the current level: on the Project level the value is inherited again, on Global it goes back to the default.
+- `u` discards all changes. `E` opens the current level's file in `$EDITOR` as it is (created when missing; a Project file then holds only its `project` key) and reads it again, dropping the unsaved changes of that level.
+- `esc` saves the changed levels and closes the form; the Board reloads (hidden Phases, wave size and later Starts apply at once; `source`, and the `base` Spec Kit reads merged Features against, at the next opening). If saving fails, the form stays open and shows the error.
+
+Saving writes only the keys set on that level, atomically. An empty Global level is saved as `{}`, an empty Project level removes its file, and nothing is written when nothing changed. A file that is broken (unreadable, invalid JSON or invalid values) opens in the form with a warning and that level empty; saving first copies it to `<file>.bak`. Pressing `c` and closing the form without a change creates no file.
+
+The values live in `config.json` in the plugin's config directory, which `herdr plugin config-dir spec-kanban` prints, and per Project in `projects/<id>.json` (see [Per-Project settings](#per-project-settings)); you can also edit them by hand. The file is optional; every key is too:
 
 ```json
 {
@@ -192,7 +203,7 @@ Settings live in `config.json` in the plugin's config directory, which `herdr pl
 
 The kind `s` starts is `agent` when set, else the agent running in the pane the Board was opened from (for `kanban start`, the pane it runs in), else `claude`. OpenSpec names its commands per tool, so with a kind other than `claude` set `prompt` to the command OpenSpec installed for that tool (`openspec init --tools <tool>`). Spec Kit's command follows the kind by itself (see [Spec Kit](#spec-kit)). A `prompt` such as `/opsx:apply {change}` also reaches Spec Kit Projects and breaks their Start; use `instructions` to add words to either tool's command.
 
-The file is read when the Board opens, when the editor `c` opened exits (hidden Phases, wave size and later Starts, Verifies and Archives use the new settings; `source`, and the `base` Spec Kit reads merged Features against, apply at the next opening), and when `kanban start` runs. If it is broken (invalid JSON, an unknown key, a value breaking the rules above), all settings fall back to their defaults: the Board shows the problem in its footer until the next key, and `kanban start` prints it to stderr.
+The file is read when the Board opens, when the settings form closes after a save or `E` (hidden Phases, wave size and later Starts, Verifies and Archives use the new settings; `source`, and the `base` Spec Kit reads merged Features against, apply at the next opening), and when `kanban start` runs. If it is broken (invalid JSON, an unknown key, a value breaking the rules above), all settings fall back to their defaults: the Board shows the problem in its footer until the next key, and `kanban start` prints it to stderr.
 
 ### Per-Project settings
 
@@ -206,7 +217,7 @@ A Project can override any key in its own file, `projects/<id>.json` in the same
 }
 ```
 
-Each key it sets wins over `config.json`, which wins over the default; keys it leaves out are inherited. `wave.size` counts as its own key, and a `prompt` from either file makes `instructions` from either file ignored; a Project cannot unset a global `prompt`. Nothing is ever written into the Project, so the file stays private to you and a cloned repository cannot change your settings. A file whose `project` is another path is ignored; after you move or rename a Project, its settings no longer apply until you rename the file and update `project`. A broken Project file (the problems above, or a missing `project`) is ignored with a warning naming it, and the global settings apply. `c` opens the global `config.json`; a Project file you edit by hand is read again after `c` too.
+Each key it sets wins over `config.json`, which wins over the default; keys it leaves out are inherited. `wave.size` counts as its own key, and a `prompt` from either file makes `instructions` from either file ignored; a Project cannot unset a global `prompt`. Nothing is ever written into the Project, so the file stays private to you and a cloned repository cannot change your settings. A file whose `project` is another path is ignored; after you move or rename a Project, its settings no longer apply until you rename the file and update `project`. A broken Project file (the problems above, or a missing `project`) is ignored with a warning naming it, and the global settings apply. In the settings form, `tab` switches to the Project level, which writes this file; a Project file you edit by hand with `E` is read again when the form closes.
 
 ## Sidebar
 
