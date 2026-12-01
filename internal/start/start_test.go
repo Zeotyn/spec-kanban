@@ -530,6 +530,8 @@ func TestPrepareRecordsBase(t *testing.T) {
 		{"existing branch", "", gitWith(branch, proj, "main"), nil, nil},
 		{"linked checkout", "", gitWith(nil, proj, "main", wt, change), nil, nil},
 		{"worktree create fails", "", gitWith(nil, proj, "main"), map[string]error{"worktree create": boom}, nil},
+		{"detached without a default branch", "", &fakeGit{out: map[string]string{"rev-parse --show-prefix": "\n", // no current branch, origin/HEAD, main, master or develop
+			"worktree list --porcelain": "worktree " + proj + "\nHEAD 1234\nbranch refs/heads/other\n\n", "cat-file -e HEAD:openspec/changes/" + change: ""}}, nil, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -543,6 +545,26 @@ func TestPrepareRecordsBase(t *testing.T) {
 				t.Errorf("recorded %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestPrepareRecordsBaseOnBrokenOutput(t *testing.T) { // herdr made the branch but its output has no worktree path
+	git := gitWith(nil, proj, "main")
+	h := &fakeHerdr{t: t, fail: map[string]error{"agent get": notFound}}
+	run := func(args ...string) ([]byte, error) {
+		if args[0] == "worktree" && args[1] == "create" {
+			git.out["rev-parse --verify --quiet refs/heads/"+change] = "1234\n"
+			return []byte("not json"), nil
+		}
+		return h.run(args...)
+	}
+	var got []string
+	w := Worktree{On: true, Record: func(c, base string) { got = append(got, c+" "+base) }}
+	if _, _, err := Prepare(proj, change, w, run, src, git.run); err == nil {
+		t.Fatal("want the broken output to fail Start")
+	}
+	if want := []string{change + " main"}; !slices.Equal(got, want) {
+		t.Errorf("recorded %q, want %q", got, want)
 	}
 }
 

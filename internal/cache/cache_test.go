@@ -258,6 +258,12 @@ func TestBaseRecord(t *testing.T) {
 	if got, ok := ReadBase(dir, project, "m3"); got != "" || ok {
 		t.Errorf("unreadable: got %q, %v", got, ok)
 	}
+	if err := os.WriteFile(filepath.Join(dir, "bases", hash(project), "m4"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := ReadBase(dir, project, "m4"); got != "" || ok {
+		t.Errorf("empty: got %q, %v", got, ok)
+	}
 	if got, want := ReadBases(dir, project), map[string]string{"m1": "develop", "m2": "wave-3"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("ReadBases = %v, want %v", got, want)
 	}

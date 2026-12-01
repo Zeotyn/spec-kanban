@@ -189,8 +189,10 @@ func place(project, change string, wt Worktree, run herdr.Runner, src work.Sourc
 		return "", "", "", notOn(change, ref)
 	}
 	pane, tab, dir, err = createWorktree(project, change, base, run)
-	if err == nil && base != "" && wt.Record != nil {
-		wt.Record(change, base)
+	if base != "" && base != "HEAD" && wt.Record != nil { // HEAD names no branch to merge back into
+		if _, missing := git("rev-parse", "--verify", "--quiet", "refs/heads/"+change); err == nil || missing == nil {
+			wt.Record(change, base) // also when herdr made the branch but its output was broken
+		}
 	}
 	return pane, tab, dir, err
 }

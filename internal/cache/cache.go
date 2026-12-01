@@ -167,13 +167,14 @@ func WriteMain(dir, project, change, pane string) error {
 // bases is where the ref each of project's Change branches started from is recorded, one file per Change.
 func bases(dir, project string) string { return filepath.Join(dir, "bases", hash(project)) }
 
-// ReadBase returns the base recorded for change of project in dir and whether there is a readable record.
+// ReadBase returns the base recorded for change of project in dir and whether there is a readable,
+// non-empty record.
 func ReadBase(dir, project, change string) (string, bool) {
 	if dir == "" {
 		return "", false
 	}
 	data, err := os.ReadFile(filepath.Join(bases(dir, project), change))
-	return string(data), err == nil
+	return string(data), err == nil && len(data) > 0
 }
 
 // WriteBase records ref as the base of change of project in dir atomically, replacing the previous record.

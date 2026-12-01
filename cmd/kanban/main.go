@@ -260,13 +260,11 @@ func recordBase(proj string) func(change, base string) {
 	return func(change, base string) { _ = cache.WriteBase(cache.UserDir(), proj, change, base) }
 }
 
-// handoffBase is the base the Handoff of change merges into: the one recorded when Start created its
-// branch, else base, else configured; "" leaves it to the rule.
+// handoffBase is the base the Handoff of change merges into: base (a wave member's wave branch), else
+// the one recorded when Start created its branch, else configured; "" leaves it to the rule.
 func handoffBase(proj, change, base, configured string) string {
-	if ref, ok := cache.ReadBase(cache.UserDir(), proj, change); ok {
-		return ref
-	}
-	return cmp.Or(base, configured)
+	recorded, _ := cache.ReadBase(cache.UserDir(), proj, change)
+	return cmp.Or(base, recorded, configured)
 }
 
 // showBoard runs the Board UI. No cwd fallback: herdr starts the pane in the plugin root,
