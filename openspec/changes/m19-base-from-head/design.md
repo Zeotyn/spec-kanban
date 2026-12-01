@@ -25,7 +25,7 @@ Alternative: a new config value such as `"base": "@current"`. Rejected: opt-in, 
 - Handoff: `cmd/kanban` passes `cmp.Or(base, recorded, cfg.Base)` as `Watched.Base`: a wave member's wave branch first (a member that reused an older branch keeps that branch's earlier record), then the record, then the configured base, and `watch.go` keeps calling `worktree.Base(w.Base, git)`, which returns a non-empty `Base` as is. The record is written before the agent is launched, so reading it when the watcher starts is the same as reading it at the Handoff, and `internal/start` needs no new field.
 - Spec Kit: `speckit.New(git, base, bases func(project string) map[string]string)`. `archive` groups the Review Features by `bases[name]`, else the rule's base, and runs `git branch --merged <base>` once per distinct base. A failing call archives none of that group.
 
-The record wins over a later change of `base` in the config: it states where the branch came from, which is what a merge needs.
+Apart from a wave member's wave branch, the record wins over a later change of `base` in the config: it states where the branch came from, which is what a merge needs.
 
 ### D4: No cleanup
 Records are a few bytes and are replaced by the next Start that creates the branch again. Nothing deletes them, like sessions and Main records.
