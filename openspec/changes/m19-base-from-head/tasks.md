@@ -16,8 +16,8 @@
 
 ## 4. Readers use the record
 
-- [ ] 4.1 Test first: the Handoff text names the recorded base when there is one, else the rule's base (scenario "Branch switched after Start")
-- [ ] 4.2 Inject the lookup into `start.Watched` and use it in the Handoff
+- [x] 4.1 Test first: the Handoff text names the recorded base when there is one, else the rule's base (scenario "Branch switched after Start")
+- [x] 4.2 Pass the recorded base as `start.Watched.Base` from `cmd/kanban` (`handoffBase`), so the Handoff uses it
 - [ ] 4.3 Test first: Spec Kit `archive` checks each Feature against its recorded base, one `branch --merged` per distinct base, a failing base archives none of its Features, no call when nothing is complete
 - [ ] 4.4 Add the lookup to `speckit.New` and group by base in `archive`; wire it in `cmd/kanban`
 

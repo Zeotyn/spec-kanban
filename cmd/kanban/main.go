@@ -260,6 +260,15 @@ func recordBase(proj string) func(change, base string) {
 	return func(change, base string) { _ = cache.WriteBase(cache.UserDir(), proj, change, base) }
 }
 
+// handoffBase is the base the Handoff of change merges into: the one recorded when Start created its
+// branch, else base, else configured; "" leaves it to the rule.
+func handoffBase(proj, change, base, configured string) string {
+	if ref, ok := cache.ReadBase(cache.UserDir(), proj, change); ok {
+		return ref
+	}
+	return cmp.Or(base, configured)
+}
+
 // showBoard runs the Board UI. No cwd fallback: herdr starts the pane in the plugin root,
 // which is itself an OpenSpec project. The callbacks read cfg when they run: c reloads it.
 // The Source is chosen at opening.
@@ -483,7 +492,7 @@ func watch(proj, change, mainPane, base string, resumed bool, run herdr.Runner) 
 	user := cache.UserDir()                           // where kanban escalate finds them
 	_ = cache.WriteMain(user, proj, change, mainPane) // a lost record only leaves Escalation to the marker
 	cache.ClearMark(user, proj, change)
-	start.Watch(start.Watched{Project: proj, Change: change, Main: mainPane, Base: cmp.Or(base, cfg.Base), On: cfg.Worktree, Resumed: resumed,
+	start.Watch(start.Watched{Project: proj, Change: change, Main: mainPane, Base: handoffBase(proj, change, base, cfg.Base), On: cfg.Worktree, Resumed: resumed,
 		Load:      loader(dir, proj, src, loadGit),
 		Source:    src,
 		Record:    func(s herdr.Session) { _ = cache.WriteSession(dir, proj, change, s) }, // a lost record only stops resume from the Board

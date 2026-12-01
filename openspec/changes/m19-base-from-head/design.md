@@ -22,7 +22,7 @@ Alternative: a new config value such as `"base": "@current"`. Rejected: opt-in, 
 `place` gets the record function injected (a field on `Worktree`, e.g. `Record func(change, base string)`, nil in tests that do not care), so `internal/start` stays free of direct cache paths, like the other injected runners.
 
 ### D3: Readers prefer the record
-- Handoff (`watch.go`): `base := recorded` when a record exists, else `worktree.Base(w.Base, git)`. `Watched` gets the record lookup injected the same way. The existing wave override (`cmp.Or(base, cfg.Base)` in `cmd/kanban`) stays as the fallback rule for unrecorded members.
+- Handoff: `cmd/kanban` passes the recorded base as `Watched.Base` when a record exists, else the existing `cmp.Or(base, cfg.Base)` (wave branch, then configured), and `watch.go` keeps calling `worktree.Base(w.Base, git)`, which returns a non-empty `Base` as is. The record is written before the agent is launched, so reading it when the watcher starts is the same as reading it at the Handoff, and `internal/start` needs no new field.
 - Spec Kit: `speckit.New(git, base, bases func(project string) map[string]string)`. `archive` groups the Review Features by `bases[name]`, else the rule's base, and runs `git branch --merged <base>` once per distinct base. A failing call archives none of that group.
 
 The record wins over a later change of `base` in the config: it states where the branch came from, which is what a merge needs.
