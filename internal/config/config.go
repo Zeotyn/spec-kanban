@@ -13,7 +13,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 
@@ -357,13 +356,19 @@ func Save(dir, project string, r Raw) error {
 		return err
 	}
 	path := path(dir, project)
+	if p, err := filepath.EvalSymlinks(path); err == nil {
+		path = p // keep a symlinked file a symlink
+	}
 	if _, err := level(dir, project); err != nil {
-		b, _ := os.ReadFile(path)
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
 		if err := os.WriteFile(path+".bak", b, 0o644); err != nil {
 			return err
 		}
 	}
-	if project != "" && reflect.DeepEqual(r, Raw{}) {
+	if project != "" && r == (Raw{}) {
 		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
@@ -376,7 +381,11 @@ func Save(dir, project string, r Raw) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name()) // no-op after a successful rename
+	defer os.Remove(tmp.Name())              // no-op after a successful rename
+	if err := tmp.Chmod(0o644); err != nil { // CreateTemp makes it 0600
+		tmp.Close()
+		return err
+	}
 	if _, err := tmp.Write(encode(withProject(r, project))); err != nil {
 		tmp.Close()
 		return err

@@ -114,6 +114,9 @@ func TestSave(t *testing.T) {
 	if got := read(global); !reflect.DeepEqual(got, map[string]any{"commit": true}) {
 		t.Errorf("only set keys: %v", got)
 	}
+	if fi, err := os.Stat(global); err != nil || fi.Mode().Perm() != 0o644 {
+		t.Errorf("a saved file is 0644: %v", err)
+	}
 	if err := Save(dir, "", Raw{}); err != nil {
 		t.Fatal(err)
 	}

@@ -146,10 +146,14 @@ func (m Model) formKey(k tea.KeyMsg) (Model, tea.Cmd) {
 		case config.Choice:
 			c := m.choices(s, cur.(string))
 			i := (max(slices.Index(c, cur.(string)), 0) + step + len(c)) % len(c)
-			f.set(s.Key, c[i])
-			if i == 0 {
-				f.set(s.Key, nil) // automatic, current branch
+			if inherited, _ := s.Value(f.levels[global], config.Raw{}); i == 0 && f.level == project && inherited != "" {
+				i = (i + step + len(c)) % len(c) // unset would show the inherited value again
 			}
+			var v any = c[i]
+			if i == 0 {
+				v = nil // automatic, current branch
+			}
+			f.set(s.Key, v)
 		case config.Number:
 			f.set(s.Key, max(cur.(int)+step, 2))
 		case config.Phases:
@@ -191,6 +195,9 @@ func (m Model) editText(key, value string) (Model, tea.Cmd) {
 		}
 	}
 	if err != nil {
+		if tmp != nil {
+			os.Remove(tmp.Name())
+		}
 		f.notice = err.Error()
 		return m, nil
 	}
@@ -209,17 +216,14 @@ func (m Model) textEdited(msg textEditedMsg) Model {
 		return m
 	}
 	text := strings.TrimRight(string(b), "\r\n")
-	level := f.level
-	f.level = msg.level
 	switch {
 	case text == "":
-		f.set(msg.key, nil)
+		f.levels[msg.level].Set(msg.key, nil)
 	case msg.key == "prompt" && !strings.Contains(text, "{change}"):
 		f.notice = "the prompt needs {change}; kept the old value"
 	default:
-		f.set(msg.key, text)
+		f.levels[msg.level].Set(msg.key, text)
 	}
-	f.level = level
 	return m
 }
 
@@ -245,21 +249,21 @@ func (m Model) rawEdited(msg rawEditedMsg) Model {
 // a failed save keeps the form open with the error.
 func (m Model) closeForm() (Model, tea.Cmd) {
 	f := *m.form
-	var changed [2]*config.Raw
-	for l := range changed {
-		if !reflect.DeepEqual(f.levels[l], f.saved[l]) {
-			changed[l] = &f.levels[l]
+	m.form = &f
+	for l := range f.levels {
+		if reflect.DeepEqual(f.levels[l], f.saved[l]) || m.config.Save == nil {
+			continue
 		}
-	}
-	if changed != [2]*config.Raw{} && m.config.Save != nil {
-		if err := m.config.Save(changed[global], changed[project]); err != nil {
+		var levels [2]*config.Raw
+		levels[l] = &f.levels[l]
+		if err := m.config.Save(levels[global], levels[project]); err != nil {
 			f.notice = err.Error()
-			m.form = &f
 			return m, nil
 		}
+		f.saved[l], f.reread = f.levels[l], true // a later u keeps what is on disk
 	}
 	m.form = nil
-	if changed != [2]*config.Raw{} || f.reread {
+	if f.reread {
 		m.reloadConfig()
 	}
 	return m, nil
@@ -280,7 +284,14 @@ func (m Model) formView() string {
 			levels[i] = theme.Faint.Render(levels[i])
 		}
 	}
-	lines := []string{"Settings  " + strings.Join(levels, "  "), ""}
+	lines := []string{"Settings  " + strings.Join(levels, "  ")}
+	if f.warning != "" { // above the rows: a short view cuts the bottom
+		lines = append(lines, lipgloss.NewStyle().Width(w).Foreground(theme.Attention).Render(f.warning))
+	}
+	if f.notice != "" {
+		lines = append(lines, lipgloss.NewStyle().Width(w).Render(f.notice))
+	}
+	lines = append(lines, "")
 	prompt, _ := f.value(config.Lookup("prompt"))
 	for i, s := range config.Settings {
 		v, origin := f.value(s)
@@ -307,12 +318,6 @@ func (m Model) formView() string {
 	}
 	help := lipgloss.NewStyle().Width(w).Render(config.Settings[f.row].Help)
 	lines = append(lines, "", theme.Faint.Render(help), "")
-	if f.warning != "" {
-		lines = append(lines, lipgloss.NewStyle().Width(w).Foreground(theme.Attention).Render(f.warning))
-	}
-	if f.notice != "" {
-		lines = append(lines, lipgloss.NewStyle().Width(w).Render(f.notice))
-	}
 	lines = append(lines, lipgloss.NewStyle().Width(w).Render(theme.Faint.Render(
 		"j/k row · space/←→ change · ⏎ edit text · ⌫ unset · tab level · E file · u undo · esc save and close")))
 	text := strings.Join(lines, "\n")

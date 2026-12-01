@@ -1231,6 +1231,12 @@ func TestBoardConfig(t *testing.T) {
 	if got := bc.Branches(); !slices.Equal(got, []string{"develop", "main"}) {
 		t.Errorf("branches %q", got)
 	}
+	if out, err := gitCLI(proj)("switch", "-q", "--detach"); err != nil {
+		t.Fatalf("git switch: %v %s", err, out)
+	}
+	if got := bc.Branches(); !slices.Equal(got, []string{"develop", "main"}) {
+		t.Errorf("a detached HEAD is no branch: %q", got)
+	}
 	path, err := bc.Path(false)
 	if b, _ := os.ReadFile(path); err != nil || string(b) != "{}\n" {
 		t.Fatalf("Path must create {}: %q, %v", b, err)

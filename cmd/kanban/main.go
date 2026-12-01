@@ -337,17 +337,11 @@ func boardConfig(dir string, cfg *config.Config, src work.Source, proj string) b
 			return nil
 		},
 		Branches: func() []string {
-			out, err := gitCLI(proj)("branch", "--format=%(refname:short)")
+			out, err := gitCLI(proj)("for-each-ref", "--format=%(refname:short)", "refs/heads")
 			if err != nil {
 				return nil
 			}
-			var branches []string
-			for _, b := range strings.Fields(string(out)) {
-				if !strings.HasPrefix(b, "(") && !strings.HasSuffix(b, ")") { // "(HEAD detached at …)"
-					branches = append(branches, b)
-				}
-			}
-			return branches
+			return strings.Fields(string(out))
 		},
 		Path: func(project bool) (string, error) {
 			if project {

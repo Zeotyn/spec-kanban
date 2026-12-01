@@ -304,3 +304,34 @@ func TestHelpListsSettings(t *testing.T) {
 		t.Errorf("the help must list c as settings:\n%s", v)
 	}
 }
+
+func TestFormChoiceOverInherited(t *testing.T) {
+	m := keys(withForm(t, &fakeConfig{global: config.Raw{Agent: ptr("claude")}}), "tab")
+	wantRow(t, m, "Agent", "claude", "global")
+	m = keys(m, "left")
+	wantRow(t, m, "Agent", "pi", "project")
+	m = keys(m, "left") // automatic would show the inherited claude again: skipped
+	wantRow(t, m, "Agent", config.Kinds[len(config.Kinds)-1], "project")
+	m = keys(m, "right")
+	wantRow(t, m, "Agent", "pi", "project")
+}
+
+func TestFormSaveFailsHalfway(t *testing.T) {
+	f := &fakeConfig{}
+	c := f.config()
+	c.Save = func(g, p *config.Raw) error {
+		f.saves = append(f.saves, [2]*config.Raw{g, p})
+		if p != nil {
+			return errors.New("disk full")
+		}
+		return nil
+	}
+	m := keys(board(t, 120, 30, fixture).WithConfig(c), "c", "j", " ", "tab", " ", "esc") // worktree on both levels
+	if m.form == nil || !strings.Contains(m.View(), "disk full") {
+		t.Fatalf("the failed Project save keeps the form open:\n%s", m.View())
+	}
+	m = keys(m, "u", "esc")
+	if m.form != nil || f.reloads != 1 || len(f.saves) != 2 {
+		t.Errorf("the saved Global level stays saved, and the Board reloads: saves %v, reloads %d", f.saves, f.reloads)
+	}
+}
