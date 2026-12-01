@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -60,20 +61,24 @@ func (c Config) PromptFor(change, def string) string {
 // errIgnored is the one problem Parse reports with the settings kept.
 var errIgnored = errors.New("instructions is ignored because prompt is set")
 
-// raw is a decoded config file: nil for a key left out, an empty Hide for "hide": [].
-type raw struct {
-	Project      *string  `json:"project"` // only in a Project config
-	Agent        *string  `json:"agent"`
-	Prompt       *string  `json:"prompt"`
-	Instructions *string  `json:"instructions"`
-	Hide         []string `json:"hide"`
-	Worktree     *bool    `json:"worktree"`
-	Base         *string  `json:"base"`
-	Commit       *bool    `json:"commit"`
-	Source       *string  `json:"source"`
-	Wave         *struct {
-		Size *int `json:"size"`
-	} `json:"wave"`
+// Raw is one level's config file: nil for a key left out, an empty Hide for "hide": []. Encoding it
+// writes only the keys set.
+type Raw struct {
+	Project      *string   `json:"project,omitzero"` // only in a Project config
+	Agent        *string   `json:"agent,omitzero"`
+	Prompt       *string   `json:"prompt,omitzero"`
+	Instructions *string   `json:"instructions,omitzero"`
+	Hide         *[]string `json:"hide,omitzero"`
+	Worktree     *bool     `json:"worktree,omitzero"`
+	Base         *string   `json:"base,omitzero"`
+	Commit       *bool     `json:"commit,omitzero"`
+	Source       *string   `json:"source,omitzero"`
+	Wave         *RawWave  `json:"wave,omitzero"`
+}
+
+// RawWave is the wave object of a config file.
+type RawWave struct {
+	Size *int `json:"size,omitzero"`
 }
 
 // Parse decodes and validates a config file; on any problem it returns Default and the problem,
@@ -90,22 +95,22 @@ func Parse(b []byte) (Config, error) {
 }
 
 // decode reads a config file's JSON: unknown keys, wrong types and trailing data are errors.
-func decode(b []byte) (raw, error) {
-	var r raw
+func decode(b []byte) (Raw, error) {
+	var r Raw
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&r); err != nil {
-		return raw{}, err
+		return Raw{}, err
 	}
 	if dec.Decode(new(any)) != io.EOF {
-		return raw{}, errors.New("data after the JSON object")
+		return Raw{}, errors.New("data after the JSON object")
 	}
 	return r, nil
 }
 
 // build applies the rules to r on top of Default: Default and the problem when one breaks, the
 // settings and errIgnored when prompt makes instructions ignored.
-func build(r raw) (Config, error) {
+func build(r Raw) (Config, error) {
 	cfg := Default()
 	if r.Agent != nil {
 		if !slices.Contains(Kinds, *r.Agent) {
@@ -119,7 +124,7 @@ func build(r raw) (Config, error) {
 		}
 		cfg.Prompt = *r.Prompt
 	}
-	for _, name := range r.Hide {
+	for _, name := range deref(r.Hide) {
 		p := work.Draft
 		for p <= work.Archived && !strings.EqualFold(p.String(), name) {
 			p++
@@ -166,13 +171,11 @@ func build(r raw) (Config, error) {
 }
 
 // over is r with every key p sets replaced by p's; wave.size counts as its own key.
-func (r raw) over(p raw) raw {
+func (r Raw) over(p Raw) Raw {
 	r.Agent = cmp.Or(p.Agent, r.Agent)
 	r.Prompt = cmp.Or(p.Prompt, r.Prompt)
 	r.Instructions = cmp.Or(p.Instructions, r.Instructions)
-	if p.Hide != nil {
-		r.Hide = p.Hide
-	}
+	r.Hide = cmp.Or(p.Hide, r.Hide)
 	r.Worktree = cmp.Or(p.Worktree, r.Worktree)
 	r.Base = cmp.Or(p.Base, r.Base)
 	r.Commit = cmp.Or(p.Commit, r.Commit)
@@ -205,7 +208,7 @@ func LoadFor(dir, project string) (Config, error) {
 		_, err = build(global)
 	}
 	if err != nil && !errors.Is(err, errIgnored) {
-		global = raw{}
+		global = Raw{}
 		warns = append(warns, fmt.Sprintf("%s: %v, using defaults", path, err))
 	}
 	r, ignoredIn := global, path // the file whose prompt or instructions the layered settings take
@@ -242,11 +245,11 @@ func LoadFor(dir, project string) (Config, error) {
 	return cfg, nil
 }
 
-// read decodes the file at path; a missing file is an empty raw, not found.
-func read(path string) (r raw, found bool, err error) {
+// read decodes the file at path; a missing file is an empty Raw, not found.
+func read(path string) (r Raw, found bool, err error) {
 	b, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return raw{}, false, nil
+		return Raw{}, false, nil
 	}
 	if err == nil {
 		r, err = decode(b)
@@ -260,13 +263,25 @@ func hash(project string) string {
 	return hex.EncodeToString(sum[:])[:16]
 }
 
-// File is config.json in dir, created holding {} together with dir when missing; an error when dir is "".
-func File(dir string) (string, error) {
-	if dir == "" {
-		return "", errors.New("no config directory: is herdr running?")
+// errNoDir is the problem without a config directory.
+var errNoDir = errors.New("no config directory: is herdr running?")
+
+// path is the file of a level in dir: config.json, or the Project config of project when it is not "".
+func path(dir, project string) string {
+	if project == "" {
+		return filepath.Join(dir, "config.json")
 	}
-	path := filepath.Join(dir, "config.json")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	return filepath.Join(dir, "projects", hash(filepath.Clean(project))+".json")
+}
+
+// File is the file of a level in dir (see path), created together with its directory when missing:
+// config.json as {}, a Project config holding only its project key. An error when dir is "".
+func File(dir, project string) (string, error) {
+	if dir == "" {
+		return "", errNoDir
+	}
+	path := path(dir, project)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", err
 	}
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
@@ -276,11 +291,115 @@ func File(dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if _, err := f.WriteString("{}\n"); err != nil {
+	if _, err := f.Write(encode(withProject(Raw{}, project))); err != nil {
 		f.Close()
 		return "", err
 	}
 	return path, f.Close()
+}
+
+// Levels reads the global config and the Project config of project in dir for the settings form, without
+// their project key. A missing file is an empty level; a broken one too, with a warning naming it and the
+// problem. An error when dir is "".
+func Levels(dir, project string) (global, proj Raw, warn string, err error) {
+	if dir == "" {
+		return Raw{}, Raw{}, "", errNoDir
+	}
+	var warns []string
+	global, err = level(dir, "")
+	if err != nil {
+		warns = append(warns, fmt.Sprintf("%s: %v", path(dir, ""), err))
+	}
+	if project != "" {
+		if proj, err = level(dir, project); err != nil {
+			warns = append(warns, fmt.Sprintf("%s: %v", path(dir, project), err))
+		}
+	}
+	return global, proj, strings.Join(warns, "; "), nil
+}
+
+// level reads the file of a level (see path) without its project key; empty and the problem when broken.
+func level(dir, project string) (Raw, error) {
+	r, found, err := read(path(dir, project))
+	switch {
+	case err != nil:
+	case !found:
+	case project == "" && r.Project != nil:
+		err = errors.New("project belongs in a Project config only")
+	case project != "" && r.Project == nil:
+		err = errors.New("project is missing")
+	case project != "" && filepath.Clean(*r.Project) != filepath.Clean(project):
+		err = fmt.Errorf("project is %q", *r.Project)
+	default:
+		if _, err = build(r); errors.Is(err, errIgnored) {
+			err = nil
+		}
+	}
+	if err != nil {
+		return Raw{}, err
+	}
+	r.Project = nil
+	return r, nil
+}
+
+// Save writes r as the file of a level in dir (see path) with only its set keys, atomically, creating
+// the directory. A broken file is first copied to <file>.bak. An empty Project level removes its file.
+// An invalid r is refused.
+func Save(dir, project string, r Raw) error {
+	if dir == "" {
+		return errNoDir
+	}
+	if r.Wave != nil && r.Wave.Size == nil {
+		r.Wave = nil
+	}
+	r.Project = nil
+	if _, err := build(r); err != nil && !errors.Is(err, errIgnored) {
+		return err
+	}
+	path := path(dir, project)
+	if _, err := level(dir, project); err != nil {
+		b, _ := os.ReadFile(path)
+		if err := os.WriteFile(path+".bak", b, 0o644); err != nil {
+			return err
+		}
+	}
+	if project != "" && reflect.DeepEqual(r, Raw{}) {
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name()) // no-op after a successful rename
+	if _, err := tmp.Write(encode(withProject(r, project))); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+// withProject is r with its project key for project, none when project is "".
+func withProject(r Raw, project string) Raw {
+	if project != "" {
+		project = filepath.Clean(project)
+		r.Project = &project
+	}
+	return r
+}
+
+// encode is r as indented JSON with a trailing newline.
+func encode(r Raw) []byte {
+	b, _ := json.MarshalIndent(r, "", "  ") // a Raw always encodes
+	return append(b, '\n')
 }
 
 // Dir is HERDR_PLUGIN_CONFIG_DIR, or what herdr prints for the plugin outside plugin commands; "" when

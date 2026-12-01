@@ -323,7 +323,7 @@ func showBoard(proj string) error {
 func boardConfig(dir string, cfg *config.Config, src work.Source, proj string) board.Config {
 	return board.Config{
 		Text: func(change string) string { return startText(*cfg, change) },
-		Path: func() (string, error) { return config.File(dir) },
+		Path: func() (string, error) { return config.File(dir, "") },
 		Reload: func() ([5]bool, board.Wave, string) {
 			c, warn := config.LoadFor(dir, proj)
 			*cfg = c

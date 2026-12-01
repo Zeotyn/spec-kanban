@@ -1,10 +1,10 @@
 ## 1. Config: descriptors and saving
 
-- [ ] 1.1 Test first: one descriptor per setting with key, label, help, kind; choice options for `agent` (automatic + `Kinds`) and `source`
-- [ ] 1.2 Implement the descriptor table in `internal/config`
-- [ ] 1.3 Test first: a row's value and origin from Project raw, global raw or default
-- [ ] 1.4 Test first: `config.Save` writes only set keys, `{}` for an empty global level, removes an empty Project file, keeps the `project` key, backs up a broken file to `.bak`, writes atomically, refuses an invalid level
-- [ ] 1.5 Implement value/origin lookup and `config.Save`
+- [x] 1.1 Test first: one descriptor per setting with key, label, help, kind; choice options for `agent` (automatic + `Kinds`) and `source`
+- [x] 1.2 Implement the descriptor table in `internal/config`
+- [x] 1.3 Test first: a row's value and origin from Project raw, global raw or default
+- [x] 1.4 Test first: `config.Save` writes only set keys, `{}` for an empty global level, removes an empty Project file, keeps the `project` key, backs up a broken file to `.bak`, writes atomically, refuses an invalid level
+- [x] 1.5 Implement value/origin lookup and `config.Save`
 
 ## 2. Form
 
