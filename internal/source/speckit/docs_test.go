@@ -26,11 +26,11 @@ func TestDocsAll(t *testing.T) {
 		First: 1,
 		Next:  "next ▸ T004 [P] [US1] Create model",
 	}
-	if got := New(nil, "").Docs(p, work.Item{Name: "001-a"}); !reflect.DeepEqual(got, want) {
+	if got := New(nil, "", nil).Docs(p, work.Item{Name: "001-a"}); !reflect.DeepEqual(got, want) {
 		t.Errorf("Docs =\n%#v\nwant\n%#v", got, want)
 	}
 	write(t, dir, map[string]string{"tasks.md": strings.ReplaceAll(tasks, "[ ]", "[x]")})
-	if got := New(nil, "").Docs(p, work.Item{Name: "001-a"}).Next; got != "all tasks done" {
+	if got := New(nil, "", nil).Docs(p, work.Item{Name: "001-a"}).Next; got != "all tasks done" {
 		t.Errorf("all done: Next = %q", got)
 	}
 }
@@ -47,7 +47,7 @@ func TestDocsSpecOnly(t *testing.T) {
 		Tasks: 0,
 		First: 1,
 	}
-	if got := New(nil, "").Docs("/elsewhere", work.Item{Name: "001-a", Dir: wt}); !reflect.DeepEqual(got, want) {
+	if got := New(nil, "", nil).Docs("/elsewhere", work.Item{Name: "001-a", Dir: wt}); !reflect.DeepEqual(got, want) {
 		t.Errorf("Docs from the checkout =\n%#v\nwant\n%#v", got, want)
 	}
 }
@@ -56,7 +56,7 @@ func TestDocsPlanWithoutResearch(t *testing.T) {
 	p := t.TempDir()
 	write(t, p, map[string]string{"specs/001-a/spec.md": "s", "specs/001-a/plan.md": ""})
 	var titles []string
-	for _, d := range New(nil, "").Docs(p, work.Item{Name: "001-a"}).Tabs {
+	for _, d := range New(nil, "", nil).Docs(p, work.Item{Name: "001-a"}).Tabs {
 		titles = append(titles, d.Title)
 	}
 	if want := []string{"Tasks", "Spec", "Plan"}; !reflect.DeepEqual(titles, want) {

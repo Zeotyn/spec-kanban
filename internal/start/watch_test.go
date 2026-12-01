@@ -439,7 +439,7 @@ func TestWatchSpecKit(t *testing.T) {
 			h := &script{t: t, answers: map[string][]any{wget: {"agent-get-watched.json"}, mget: {"agent-get-main.json"}, mread: {"pane-read-claude-empty.txt"}}}
 			var rec []herdr.Session
 			w := watched(loads(all9), &rec)
-			w.On, w.Source = tt.on, speckit.New(nil, "")
+			w.On, w.Source = tt.on, speckit.New(nil, "", nil)
 			Watch(w, h.run, gitWith(nil, proj, "main", dir, change).run)
 			if last := h.calls[len(h.calls)-1]; last != "agent prompt "+mainPane+" "+tt.want {
 				t.Errorf("prompt\n got %q\nwant %q", last, "agent prompt "+mainPane+" "+tt.want)

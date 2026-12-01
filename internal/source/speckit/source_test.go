@@ -25,7 +25,7 @@ func write(t *testing.T, dir string, files map[string]string) {
 }
 
 func TestDetect(t *testing.T) {
-	src := New(nil, "")
+	src := New(nil, "", nil)
 	dir := t.TempDir()
 	if src.Detect(dir) {
 		t.Error("empty dir: want false")
@@ -55,7 +55,7 @@ func TestDetect(t *testing.T) {
 }
 
 func TestSourceTexts(t *testing.T) {
-	src := New(nil, "")
+	src := New(nil, "", nil)
 	if got := src.Rel("001-a"); got != "specs/001-a" {
 		t.Errorf("Rel = %q", got)
 	}
@@ -68,7 +68,7 @@ func TestSourceTexts(t *testing.T) {
 
 func TestPrepare(t *testing.T) {
 	dir := t.TempDir()
-	src := New(nil, "")
+	src := New(nil, "", nil)
 	p := filepath.Join(dir, ".specify", "feature.json")
 	for _, name := range []string{"002-export", "001-user-login-email"} { // the second replaces the first
 		if err := src.Prepare(dir, name); err != nil {
@@ -84,7 +84,7 @@ func TestPrepare(t *testing.T) {
 func TestPrepareFails(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, map[string]string{".specify": ""}) // a file where the directory belongs
-	err := New(nil, "").Prepare(dir, "001-a")
+	err := New(nil, "", nil).Prepare(dir, "001-a")
 	if p := filepath.Join(dir, ".specify", "feature.json"); err == nil || !strings.Contains(err.Error(), p) {
 		t.Errorf("Prepare = %v, want an error naming %s", err, p)
 	}
@@ -114,7 +114,7 @@ func TestPrompt(t *testing.T) {
 			if tt.file != "" {
 				write(t, p, map[string]string{".specify/integration.json": tt.file})
 			}
-			if got := New(nil, "").Prompt(p, tt.kind); got != tt.want {
+			if got := New(nil, "", nil).Prompt(p, tt.kind); got != tt.want {
 				t.Errorf("Prompt(%q) = %q, want %q", tt.kind, got, tt.want)
 			}
 		})
@@ -122,7 +122,7 @@ func TestPrompt(t *testing.T) {
 }
 
 func TestFinish(t *testing.T) {
-	src := New(nil, "")
+	src := New(nil, "", nil)
 	if got := src.Finish("001-a", ""); got != "" {
 		t.Errorf("Finish without a worktree = %q, want none", got)
 	}
@@ -133,7 +133,7 @@ func TestFinish(t *testing.T) {
 
 func TestCommandNone(t *testing.T) {
 	for _, a := range []work.Action{work.Verify, work.Archive} {
-		if got := New(nil, "").Command(a, "003-search"); got != "" {
+		if got := New(nil, "", nil).Command(a, "003-search"); got != "" {
 			t.Errorf("Command(%v) = %q, want none", a, got)
 		}
 	}

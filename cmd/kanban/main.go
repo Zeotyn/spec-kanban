@@ -747,7 +747,7 @@ func syncLoad(dir string, sourceFor func(proj string) work.Source, git func(proj
 // sources returns detect, which accepts a dir any Source recognises, and sourceFor, which picks
 // proj's Source: Spec Kit when it recognises proj and cfg prefers it or OpenSpec does not, else OpenSpec.
 func sources(cfg config.Config) (detect func(dir string) bool, sourceFor func(proj string) work.Source) {
-	op, sk := openspec.New(openspecCLI), speckit.New(gitCLI, cfg.Base)
+	op, sk := openspec.New(openspecCLI), speckit.New(gitCLI, cfg.Base, func(p string) map[string]string { return cache.ReadBases(cache.UserDir(), p) })
 	detect = func(dir string) bool { return op.Detect(dir) || sk.Detect(dir) }
 	sourceFor = func(proj string) work.Source {
 		if sk.Detect(proj) && (cfg.Source == "speckit" || !op.Detect(proj)) {

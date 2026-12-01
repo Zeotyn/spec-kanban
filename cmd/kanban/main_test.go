@@ -550,7 +550,7 @@ func TestStartChangeKeepsPromptOverInstructions(t *testing.T) {
 }
 
 func TestLacking(t *testing.T) {
-	op, sk := lacking(openspec.New(nil)), lacking(speckit.New(nil, ""))
+	op, sk := lacking(openspec.New(nil)), lacking(speckit.New(nil, "", nil))
 	if got := op(work.Verify) + op(work.Archive); got != "" {
 		t.Errorf("OpenSpec names both commands, got %q", got)
 	}
@@ -583,7 +583,7 @@ func TestBoardPrompt(t *testing.T) {
 			"/opsx:apply m1-board-view with ponytail, TDD, subagents and review loops"},
 		{"Start with configured instructions", config.Config{Instructions: "with ponytail, TDD, subagents and review loops"}, openspec.New(nil), "m1-board-view", nil,
 			"/opsx:apply m1-board-view with ponytail, TDD, subagents and review loops"},
-		{"Start a Spec Kit Feature", config.Config{}, speckit.New(nil, ""), "001-user-login-email", nil, "/speckit-implement"},
+		{"Start a Spec Kit Feature", config.Config{}, speckit.New(nil, "", nil), "001-user-login-email", nil, "/speckit-implement"},
 		{"S replaces the instructions", config.Config{Instructions: "with TDD"}, openspec.New(nil), "m16-adjust-start-and-config", ptr("with TDD, no new dependencies"),
 			"/opsx:apply m16-adjust-start-and-config with TDD, no new dependencies"},
 		{"S without instructions configured", config.Config{}, openspec.New(nil), "m1-board-view", ptr("quickly"), "/opsx:apply m1-board-view quickly"},

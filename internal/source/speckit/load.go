@@ -2,6 +2,7 @@ package speckit
 
 import (
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -146,28 +147,50 @@ func phaseOf(done, total int) work.Phase {
 	return work.Ready
 }
 
-// archive moves the Review Features whose branch is merged into the base and checked out nowhere to
-// Archived, with one git call after detecting the base, and none when no Feature is in Review; a git
-// failure archives none. A checked-out branch may still hold the agent's uncommitted work, and a
-// branch without commits of its own counts as merged.
+// archive moves the Review Features whose branch is merged into its base and checked out nowhere to
+// Archived. A Feature's base is the one recorded for it, else the base by the rule. It runs one git
+// call per distinct base, and none when no Feature is in Review; a git failure archives none of that
+// base's Features. A checked-out branch may still hold the agent's uncommitted work, and a branch
+// without commits of its own counts as merged.
 func (s *Source) archive(project string, items []work.Item) {
 	if !slices.ContainsFunc(items, func(it work.Item) bool { return it.Phase == work.Review }) {
 		return
 	}
+	var recorded map[string]string
+	if s.bases != nil {
+		recorded = s.bases(project)
+	}
 	git := s.git(project)
-	out, err := git("branch", "--merged", worktree.Base(s.base, git), "--format=%(refname:short) %(worktreepath)")
-	if err != nil {
-		return
-	}
-	var merged []string
-	for _, line := range strings.Split(string(out), "\n") {
-		if name, path, _ := strings.Cut(line, " "); name != "" && path == "" {
-			merged = append(merged, name)
+	rule := ""
+	groups := map[string][]int{} // base → indexes of its Review Features
+	for i, it := range items {
+		if it.Phase != work.Review {
+			continue
 		}
+		base := recorded[it.Name]
+		if base == "" {
+			if rule == "" {
+				rule = worktree.Base(s.base, git)
+			}
+			base = rule
+		}
+		groups[base] = append(groups[base], i)
 	}
-	for i := range items {
-		if items[i].Phase == work.Review && slices.Contains(merged, items[i].Name) {
-			items[i].Phase = work.Archived
+	for _, base := range slices.Sorted(maps.Keys(groups)) {
+		out, err := git("branch", "--merged", base, "--format=%(refname:short) %(worktreepath)")
+		if err != nil {
+			continue
+		}
+		var merged []string
+		for _, line := range strings.Split(string(out), "\n") {
+			if name, path, _ := strings.Cut(line, " "); name != "" && path == "" {
+				merged = append(merged, name)
+			}
+		}
+		for _, i := range groups[base] {
+			if slices.Contains(merged, items[i].Name) {
+				items[i].Phase = work.Archived
+			}
 		}
 	}
 }

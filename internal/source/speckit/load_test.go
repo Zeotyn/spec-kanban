@@ -52,7 +52,7 @@ var (
 
 func TestLoadFixture(t *testing.T) {
 	git := &fakeGit{answers: map[string][]byte{"branch --merged": []byte("main\n")}}
-	items, err := New(git.cli, "main").Load(fixture, nil, map[string]work.Item{"001-user-login-email": {Name: "001-user-login-email", Phase: work.Archived, Stamp: "s"}})
+	items, err := New(git.cli, "main", nil).Load(fixture, nil, map[string]work.Item{"001-user-login-email": {Name: "001-user-login-email", Phase: work.Archived, Stamp: "s"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestLoadFixture(t *testing.T) {
 	if want := []string{"001-user-login-email", "002-export", "003-search", "004-reports", "005-audit", "007-status", "20261030-142501-user-login"}; !slices.Equal(names, want) {
 		t.Errorf("names %q, want %q", names, want)
 	}
-	open, err := New(nil, "").Open(fixture)
+	open, err := New(nil, "", nil).Open(fixture)
 	if err != nil || !slices.Equal(open, names) {
 		t.Errorf("Open = %q, %v; want %q", open, err, names)
 	}
@@ -106,7 +106,7 @@ func TestLoadModifiedAtAnyDepth(t *testing.T) {
 	if err := os.Chtimes(filepath.Join(p, "specs/001-a/contracts/api/openapi.yaml"), newest, newest); err != nil {
 		t.Fatal(err)
 	}
-	items, err := New(nil, "").Load(p, nil, nil)
+	items, err := New(nil, "", nil).Load(p, nil, nil)
 	if err != nil || len(items) != 1 || !items[0].Modified.Equal(newest) {
 		t.Errorf("Load = %+v, %v; want Modified %v", items, err, newest)
 	}
@@ -114,10 +114,10 @@ func TestLoadModifiedAtAnyDepth(t *testing.T) {
 
 func TestLoadUnreadableSpecs(t *testing.T) {
 	p := t.TempDir()
-	if _, err := New(nil, "").Load(p, nil, nil); err == nil {
+	if _, err := New(nil, "", nil).Load(p, nil, nil); err == nil {
 		t.Error("Load without specs: want an error")
 	}
-	if _, err := New(nil, "").Open(p); err == nil {
+	if _, err := New(nil, "", nil).Open(p); err == nil {
 		t.Error("Open without specs: want an error")
 	}
 }
@@ -136,7 +136,7 @@ func TestLoadOtherCheckouts(t *testing.T) {
 		{Path: plain, Branch: "main"},        // not a Feature branch
 		{Path: plain, Branch: "002-none"},    // no such folder
 	}
-	items, err := New(nil, "").Load(p, others, nil)
+	items, err := New(nil, "", nil).Load(p, others, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestMergedRule(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			git := &fakeGit{answers: tt.answers}
-			items, err := New(git.cli, tt.base).Load(p, nil, nil)
+			items, err := New(git.cli, tt.base, nil).Load(p, nil, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -211,11 +211,60 @@ func TestMergedRule(t *testing.T) {
 	}
 }
 
+func TestMergedRuleRecordedBases(t *testing.T) {
+	const merged = " --format=%(refname:short) %(worktreepath)"
+	p := t.TempDir()
+	write(t, p, map[string]string{
+		"specs/001-a/spec.md": "x", "specs/001-a/tasks.md": "- [x] T001 A\n",
+		"specs/002-b/spec.md": "x", "specs/002-b/tasks.md": "- [x] T001 A\n",
+		"specs/003-c/spec.md": "x", "specs/003-c/tasks.md": "- [x] T001 A\n",
+		"specs/004-d/spec.md": "x", "specs/004-d/tasks.md": "- [ ] T001 A\n",
+	})
+	tests := []struct {
+		name    string
+		bases   map[string]string
+		answers map[string][]byte
+		want    map[string]work.Phase
+		calls   []string
+	}{
+		{"one call per distinct base, a failing base archives none of its Features",
+			map[string]string{"001-a": "develop", "002-b": "main", "004-d": "develop"},
+			map[string][]byte{"branch --show-current": []byte("main\n"), "branch --merged main": []byte("main\n001-a\n002-b\n003-c\n")},
+			map[string]work.Phase{"001-a": work.Review, "002-b": work.Archived, "003-c": work.Archived, "004-d": work.Ready},
+			[]string{p + ": branch --show-current", p + ": branch --merged develop" + merged, p + ": branch --merged main" + merged}},
+		{"branch switched after the merge: the record wins over the current branch",
+			map[string]string{"001-a": "main", "002-b": "main", "003-c": "main"},
+			map[string][]byte{"branch --show-current": []byte("feature-x\n"), "branch --merged main": []byte("001-a\n002-b\n003-c\n")},
+			map[string]work.Phase{"001-a": work.Archived, "002-b": work.Archived, "003-c": work.Archived, "004-d": work.Ready},
+			[]string{p + ": branch --merged main" + merged}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			git := &fakeGit{answers: tt.answers}
+			var asked []string
+			bases := func(project string) map[string]string { asked = append(asked, project); return tt.bases }
+			items, err := New(git.cli, "", bases).Load(p, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := phases(items); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("phases %v, want %v", got, tt.want)
+			}
+			if !slices.Equal(git.calls, tt.calls) {
+				t.Errorf("git calls\n got %q\nwant %q", git.calls, tt.calls)
+			}
+			if !slices.Equal(asked, []string{p}) {
+				t.Errorf("bases asked for %q, want %q", asked, p)
+			}
+		})
+	}
+}
+
 func TestMergedRuleNeedsReview(t *testing.T) {
 	p := t.TempDir()
 	write(t, p, map[string]string{"specs/002-ready/spec.md": "x", "specs/002-ready/tasks.md": "- [ ] T001 A\n", "specs/005-draft/spec.md": "x"})
 	git := &fakeGit{}
-	if _, err := New(git.cli, "").Load(p, nil, nil); err != nil {
+	if _, err := New(git.cli, "", nil).Load(p, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(git.calls) != 0 {
@@ -264,7 +313,7 @@ func TestMergedRuleRealGit(t *testing.T) {
 	git := func(dir string) herdr.Runner {
 		return func(args ...string) ([]byte, error) { return herdr.Run("git", dir, args...) }
 	}
-	items, err := New(git, "").Load(p, worktree.List(git(p)), nil)
+	items, err := New(git, "", nil).Load(p, worktree.List(git(p)), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +331,7 @@ func TestLoadCreated(t *testing.T) {
 		"specs/003-none/spec.md":        "# Feature\n",
 		"specs/004-later/spec.md":       "Text\n**Created**: [DATE]\n**Created**: 2026-11-02\n",
 	})
-	items, err := New(nil, "").Load(p, nil, nil)
+	items, err := New(nil, "", nil).Load(p, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
