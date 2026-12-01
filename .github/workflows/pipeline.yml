@@ -78,11 +78,16 @@ jobs:
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes-file notes.md
+        # A re-run keeps an existing release and its assets.
+        run: gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes-file notes.md
+      # GitHub can answer 404 for the assets for a few seconds after the release is created.
       - name: Install from the release
         run: |
-          out=$(sh scripts/build.sh)
-          test "$out" = "downloaded kanban $VERSION"
+          for i in 1 2 3 4 5; do
+            out=$(sh scripts/build.sh) && [ "$out" = "downloaded kanban $VERSION" ] && break
+            [ "$i" = 5 ] && { echo "::error::no download of v$VERSION after 5 attempts"; exit 1; }
+            sleep 5
+          done
           test "$(bin/kanban --version)" = "$VERSION"
       # Fast-forward only: without --force git refuses a tag that is not ahead of release.
       - name: Move branch release
