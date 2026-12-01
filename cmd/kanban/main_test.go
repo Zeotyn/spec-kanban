@@ -1221,7 +1221,7 @@ func TestAge(t *testing.T) {
 func TestBoardConfig(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "spec-kanban")
 	proj := t.TempDir()
-	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"}, {"branch", "develop"}} {
+	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"}, {"branch", "develop"}, {"tag", "develop"}} {
 		if out, err := gitCLI(proj)(args...); err != nil {
 			t.Fatalf("git %v: %v %s", args, err, out)
 		}

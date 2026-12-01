@@ -337,7 +337,7 @@ func boardConfig(dir string, cfg *config.Config, src work.Source, proj string) b
 			return nil
 		},
 		Branches: func() []string {
-			out, err := gitCLI(proj)("for-each-ref", "--format=%(refname:short)", "refs/heads")
+			out, err := gitCLI(proj)("for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads")
 			if err != nil {
 				return nil
 			}

@@ -27,4 +27,4 @@
 
 ## 5. Check
 
-- [ ] 5.1 `go test -race ./...`, `go vet ./...`, `gofmt -l .` clean; `openspec validate --strict m21-config-form`
+- [x] 5.1 `go test -race ./...`, `go vet ./...`, `gofmt -l .` clean; `openspec validate --strict m21-config-form`

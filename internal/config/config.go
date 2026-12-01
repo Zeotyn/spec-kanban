@@ -355,9 +355,14 @@ func Save(dir, project string, r Raw) error {
 	if _, err := build(r); err != nil && !errors.Is(err, errIgnored) {
 		return err
 	}
-	path := path(dir, project)
-	if p, err := filepath.EvalSymlinks(path); err == nil {
-		path = p // keep a symlinked file a symlink
+	link := path(dir, project)
+	path := link
+	if p, err := filepath.EvalSymlinks(link); err == nil {
+		path = p // write a symlinked file's target, so the link stays
+	}
+	mode := fs.FileMode(0o644)
+	if fi, err := os.Stat(path); err == nil {
+		mode = fi.Mode().Perm()
 	}
 	if _, err := level(dir, project); err != nil {
 		b, err := os.ReadFile(path)
@@ -369,7 +374,7 @@ func Save(dir, project string, r Raw) error {
 		}
 	}
 	if project != "" && r == (Raw{}) {
-		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err := os.Remove(link); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
 		return nil
@@ -381,8 +386,8 @@ func Save(dir, project string, r Raw) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())              // no-op after a successful rename
-	if err := tmp.Chmod(0o644); err != nil { // CreateTemp makes it 0600
+	defer os.Remove(tmp.Name())             // no-op after a successful rename
+	if err := tmp.Chmod(mode); err != nil { // CreateTemp makes it 0600
 		tmp.Close()
 		return err
 	}

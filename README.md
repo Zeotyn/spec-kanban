@@ -203,7 +203,7 @@ The values live in `config.json` in the plugin's config directory, which `herdr 
 
 The kind `s` starts is `agent` when set, else the agent running in the pane the Board was opened from (for `kanban start`, the pane it runs in), else `claude`. OpenSpec names its commands per tool, so with a kind other than `claude` set `prompt` to the command OpenSpec installed for that tool (`openspec init --tools <tool>`). Spec Kit's command follows the kind by itself (see [Spec Kit](#spec-kit)). A `prompt` such as `/opsx:apply {change}` also reaches Spec Kit Projects and breaks their Start; use `instructions` to add words to either tool's command.
 
-The file is read when the Board opens, when the settings form closes (hidden Phases, wave size and later Starts, Verifies and Archives use the new settings; `source`, and the `base` Spec Kit reads merged Features against, apply at the next opening), and when `kanban start` runs. If it is broken (invalid JSON, an unknown key, a value breaking the rules above), all settings fall back to their defaults: the Board shows the problem in its footer until the next key, and `kanban start` prints it to stderr.
+The file is read when the Board opens, when the settings form closes after a save or `E` (hidden Phases, wave size and later Starts, Verifies and Archives use the new settings; `source`, and the `base` Spec Kit reads merged Features against, apply at the next opening), and when `kanban start` runs. If it is broken (invalid JSON, an unknown key, a value breaking the rules above), all settings fall back to their defaults: the Board shows the problem in its footer until the next key, and `kanban start` prints it to stderr.
 
 ### Per-Project settings
 
@@ -217,7 +217,7 @@ A Project can override any key in its own file, `projects/<id>.json` in the same
 }
 ```
 
-Each key it sets wins over `config.json`, which wins over the default; keys it leaves out are inherited. `wave.size` counts as its own key, and a `prompt` from either file makes `instructions` from either file ignored; a Project cannot unset a global `prompt`. Nothing is ever written into the Project, so the file stays private to you and a cloned repository cannot change your settings. A file whose `project` is another path is ignored; after you move or rename a Project, its settings no longer apply until you rename the file and update `project`. A broken Project file (the problems above, or a missing `project`) is ignored with a warning naming it, and the global settings apply. In the settings form, `tab` switches to the Project level, which writes this file; a Project file you edit by hand is read again when the form closes.
+Each key it sets wins over `config.json`, which wins over the default; keys it leaves out are inherited. `wave.size` counts as its own key, and a `prompt` from either file makes `instructions` from either file ignored; a Project cannot unset a global `prompt`. Nothing is ever written into the Project, so the file stays private to you and a cloned repository cannot change your settings. A file whose `project` is another path is ignored; after you move or rename a Project, its settings no longer apply until you rename the file and update `project`. A broken Project file (the problems above, or a missing `project`) is ignored with a warning naming it, and the global settings apply. In the settings form, `tab` switches to the Project level, which writes this file; a Project file you edit by hand with `E` is read again when the form closes.
 
 ## Sidebar
 

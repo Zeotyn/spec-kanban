@@ -115,7 +115,16 @@ func TestSave(t *testing.T) {
 		t.Errorf("only set keys: %v", got)
 	}
 	if fi, err := os.Stat(global); err != nil || fi.Mode().Perm() != 0o644 {
-		t.Errorf("a saved file is 0644: %v", err)
+		t.Errorf("a new file is 0644: %v", err)
+	}
+	if err := os.Chmod(global, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Save(dir, "", Raw{Commit: ptr(true)}); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(global); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("a saved file keeps its mode: %v", err)
 	}
 	if err := Save(dir, "", Raw{}); err != nil {
 		t.Fatal(err)
@@ -133,10 +142,26 @@ func TestSave(t *testing.T) {
 	if cfg, err := LoadFor(dir, proj); err != nil || cfg.Base != "develop" {
 		t.Errorf("a saved Project file must load: %+v, %v", cfg, err)
 	}
+	target := filepath.Join(t.TempDir(), "shop.json") // a Project file kept elsewhere, linked in
+	if err := os.Rename(projFile, target); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, projFile); err != nil {
+		t.Fatal(err)
+	}
+	if err := Save(dir, proj, Raw{Base: ptr("main")}); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Lstat(projFile); err != nil || fi.Mode()&os.ModeSymlink == 0 || read(target)["base"] != "main" {
+		t.Errorf("a symlinked file stays a link and its target is written: %v", err)
+	}
 	if err := Save(dir, proj, Raw{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(projFile); !os.IsNotExist(err) {
+	if _, err := os.Stat(target); err != nil {
+		t.Errorf("emptying the Project level removes the link, not its target: %v", err)
+	}
+	if _, err := os.Lstat(projFile); !os.IsNotExist(err) {
 		t.Errorf("an empty Project level removes its file: %v", err)
 	}
 	if err := Save(dir, proj, Raw{}); err != nil {
