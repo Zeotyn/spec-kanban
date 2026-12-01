@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Release pipeline: the install from a new release tries up to 5 times, 5 seconds apart, while GitHub does not serve the assets yet, so branch `release` moves after each release. A failed release job can be re-run: it keeps the existing release and continues with the install and the branch move.
+
 ## 0.6.0 - 2026-12-01
 
 - Per-Project settings: a Project can override any key of `config.json` in `projects/<id>.json` in the plugin's config directory, holding `"project"` with its absolute path; each key it sets wins over the global file. Use it for a `base`, `source`, `commit` or `hide` that differs per Project. The file never lives in the repository. A broken one is ignored with a warning, and the global settings apply. See the README's Settings section for the file name.
