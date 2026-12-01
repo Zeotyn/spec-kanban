@@ -196,7 +196,7 @@ The file is read when the Board opens, when the editor `c` opened exits (hidden 
 
 ### Per-Project settings
 
-A Project can override any key in its own file, `projects/<id>.json` in the same config directory, where `<id>` is the first 16 hex digits of the SHA-256 of the Project's absolute path (`printf %s "$PWD" | shasum -a 256 | cut -c1-16` in the Project's root). The file holds the key `project`, the Project's absolute path, and any keys of `config.json`:
+A Project can override any key in its own file, `projects/<id>.json` in the same config directory, where `<id>` is the first 16 hex digits of the SHA-256 of the Project's absolute path (`printf %s "$PWD" | shasum -a 256 | cut -c1-16` in the Project's root; a path reached through a symlink differs from the resolved one, and only the path kanban works in matches). The file holds the key `project`, the Project's absolute path, and any keys of `config.json`:
 
 ```json
 {
@@ -206,7 +206,7 @@ A Project can override any key in its own file, `projects/<id>.json` in the same
 }
 ```
 
-Each key it sets wins over `config.json`, which wins over the default; keys it leaves out are inherited. `wave.size` counts as its own key, and a `prompt` from either file makes `instructions` from either file ignored. Nothing is ever written into the Project, so the file stays private to you and a cloned repository cannot change your settings. A file whose `project` is another path is ignored; after you move or rename a Project, its settings no longer apply until you rename the file and update `project`. A broken Project file (the problems above, or a missing `project`) is ignored with a warning naming it, and the global settings apply. `c` opens the global `config.json`; a Project file you edit by hand is read again after `c` too.
+Each key it sets wins over `config.json`, which wins over the default; keys it leaves out are inherited. `wave.size` counts as its own key, and a `prompt` from either file makes `instructions` from either file ignored; a Project cannot unset a global `prompt`. Nothing is ever written into the Project, so the file stays private to you and a cloned repository cannot change your settings. A file whose `project` is another path is ignored; after you move or rename a Project, its settings no longer apply until you rename the file and update `project`. A broken Project file (the problems above, or a missing `project`) is ignored with a warning naming it, and the global settings apply. `c` opens the global `config.json`; a Project file you edit by hand is read again after `c` too.
 
 ## Sidebar
 

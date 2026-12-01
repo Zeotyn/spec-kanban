@@ -204,35 +204,38 @@ func LoadFor(dir, project string) (Config, error) {
 	if err == nil {
 		_, err = build(global)
 	}
-	switch {
-	case errors.Is(err, errIgnored):
-		warns = append(warns, fmt.Sprintf("%s: %v", path, err))
-	case err != nil:
+	if err != nil && !errors.Is(err, errIgnored) {
 		global = raw{}
 		warns = append(warns, fmt.Sprintf("%s: %v, using defaults", path, err))
 	}
-	r := global
+	r, ignoredIn := global, path // the file whose prompt or instructions the layered settings take
 	if project != "" {
 		project = filepath.Clean(project)
 		path := filepath.Join(dir, "projects", hash(project)+".json")
 		p, found, err := read(path)
-		if found && err == nil && p.Project == nil {
+		switch {
+		case err != nil:
+		case !found, p.Project != nil && filepath.Clean(*p.Project) != project: // another Project's file
+			found = false
+		case p.Project == nil:
 			err = errors.New("project is missing")
-		}
-		if err == nil {
+		default:
 			_, err = build(p)
 		}
 		switch {
 		case err != nil && !errors.Is(err, errIgnored):
 			warns = append(warns, fmt.Sprintf("%s: %v, using the global settings", path, err))
-		case p.Project != nil && filepath.Clean(*p.Project) == project:
+		case found:
 			r = global.over(p)
-			if _, err := build(r); errors.Is(err, errIgnored) && len(warns) == 0 {
-				warns = append(warns, fmt.Sprintf("%s: %v", path, err))
+			if p.Prompt != nil || p.Instructions != nil {
+				ignoredIn = path
 			}
 		}
 	}
-	cfg, _ := build(r)
+	cfg, err := build(r)
+	if errors.Is(err, errIgnored) {
+		warns = append(warns, fmt.Sprintf("%s: %v", ignoredIn, err))
+	}
 	if len(warns) > 0 {
 		return cfg, errors.New(strings.Join(warns, "; "))
 	}

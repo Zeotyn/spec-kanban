@@ -479,8 +479,9 @@ func watch(proj, change, mainPane, base string, resumed bool, run herdr.Runner) 
 		return
 	}
 	cfg, _ := config.LoadFor(config.Dir(run), proj) // a broken config was already shown by the Board
-	detect, sourceFor := layered(config.Dir(run))
+	_, sourceFor := sources(cfg)
 	src := sourceFor(proj)
+	detect, layeredFor := layered(config.Dir(run)) // the sidebar pass after a marker syncs every Project
 	dir, git, loadGit := cache.Dir(), gitCLI(proj), gitCLI(proj)
 	if !cfg.Worktree { // the agent works in the Project: a leftover checkout of the Change must not supply its Progress
 		loadGit = func(...string) ([]byte, error) { return nil, errors.New("worktree off") }
@@ -493,7 +494,7 @@ func watch(proj, change, mainPane, base string, resumed bool, run herdr.Runner) 
 		Source:    src,
 		Record:    func(s herdr.Session) { _ = cache.WriteSession(dir, proj, change, s) }, // a lost record only stops resume from the Board
 		Escalated: func() bool { return cache.ReadMarks(user, proj)[change] == "escalation" },
-		Mark:      marker(proj, change, run, detect, sourceFor, gitCLI),
+		Mark:      marker(proj, change, run, detect, layeredFor, gitCLI),
 		Clear:     func() { cache.ClearMark(user, proj, change) },
 		HandedOff: func() { _ = cache.WriteStage(user, proj, change, "handoff") }, // a lost stage only hides the line
 	}, run, git)
