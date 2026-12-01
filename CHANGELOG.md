@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.1 - 2026-12-01
+
 - Release pipeline: the install from a new release tries up to 5 times, 5 seconds apart, while GitHub does not serve the assets yet, so branch `release` moves after each release. A failed release job can be re-run: it keeps the existing release and continues with the install and the branch move.
 
 ## 0.6.0 - 2026-12-01
