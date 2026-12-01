@@ -619,8 +619,8 @@ func TestStartFromDetail(t *testing.T) {
 		}
 	}
 	m = send(m, startedMsg{errors.New("no tab")})
-	if !strings.HasSuffix(m.View(), "start failed: no tab") {
-		t.Errorf("a failed Start shows in the footer:\n%s", m.View())
+	if !strings.Contains(m.View(), "start failed") || !strings.Contains(m.View(), "no tab") {
+		t.Errorf("a failed Start shows in the box:\n%s", m.View())
 	}
 }
 

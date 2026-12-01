@@ -3,6 +3,7 @@ package board
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -48,12 +49,16 @@ type agentsMsg struct {
 // startedMsg reports that Start has returned.
 type startedMsg struct{ err error }
 
+// Notice is an error the Board shows as a footer notice instead of in the failure box, like a busy agent.
+type Notice interface{ Notice() bool }
+
 // Wave is what the Board needs for waves.
 type Wave struct {
 	Size    int                          // the most Cards that may be marked; 0 is no limit
 	Blocked string                       // "" or the notice when no wave can start
 	Of      func() map[string]int        // Change name → number of the active wave it is a member of; read with each load; may be nil
 	Start   func(changes []string) error // starts a wave of the Changes, like start; may be nil
+	Base    func() string                // the branch a wave starts from, "" when unknown; may be nil
 }
 
 // Config is what the Board needs for S and the settings form c opens; any func may be nil (S's line
@@ -144,8 +149,10 @@ type Model struct {
 	wave          Wave
 	waves         map[string]int  // Change name → number of its active wave, from the last load
 	marks         map[string]bool // names of the Ready Changes marked for a wave
-	asking        bool            // the footer asks whether to start a wave of the marks
+	asking        bool            // the wave box asks whether to start a wave of the marks
 	waving        bool            // starting is a wave of the marks
+	failed        string          // the error the failure box shows, "" when it is closed; the next key or click closes it
+	failedStep    string          // the step that runs or last ran: start, resume, verify, archive or wave
 	nav           nav
 	detail        *detail.Model // the open detail view, nil on the Board
 	form          *form         // the open settings form, nil on the Board
@@ -238,6 +245,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	if k, ok := msg.(tea.KeyMsg); ok && m.failed != "" {
+		m.failed = ""
+		if k.String() == "ctrl+c" {
+			return m, tea.Quit
+		}
+		return m, nil
+	}
 	if k, ok := msg.(tea.KeyMsg); ok && m.starting == "" && !m.prompting && m.startFor == "" {
 		switch {
 		case m.help && k.String() == "ctrl+c":
@@ -316,12 +330,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err == nil {
 			return m, tea.Quit
 		}
-		m.notice = "start failed: " + msg.err.Error()
-		switch {
-		case m.waving:
-			m.notice = "wave failed: " + msg.err.Error()
-		case m.verb != "": // act's errors say what went wrong, like a busy agent
+		if n := Notice(nil); errors.As(msg.err, &n) && n.Notice() {
 			m.notice = msg.err.Error()
+		} else {
+			m.failed = msg.err.Error()
 		}
 		m.starting, m.verb, m.waving = "", "", false
 		return m, m.lookup() // a half-done Start may have left an agent behind
@@ -445,16 +457,22 @@ func (m Model) ask(msg tea.KeyMsg) (Model, tea.Cmd) {
 		if m.wave.Start == nil {
 			return m, nil
 		}
-		var changes []string // in Board order
-		for _, c := range m.all[work.Ready] {
-			if m.marks[c.Name] {
-				changes = append(changes, c.Name)
-			}
-		}
-		m.starting, m.waving = "wave", true
+		changes := m.marked()
+		m.starting, m.waving, m.failedStep = "wave", true, "wave"
 		return m, func() tea.Msg { return startedMsg{m.wave.Start(changes)} }
 	}
 	return m, nil
+}
+
+// marked is the names of the marked Changes in Board order.
+func (m Model) marked() []string {
+	var changes []string
+	for _, c := range m.all[work.Ready] {
+		if m.marks[c.Name] {
+			changes = append(changes, c.Name)
+		}
+	}
+	return changes
 }
 
 // prompt applies a key to the filter prompt: text is typed, Backspace deletes or closes the empty
@@ -495,7 +513,7 @@ func (m Model) startLine(msg tea.KeyMsg) (Model, tea.Cmd) {
 		if m.start == nil {
 			return m, nil
 		}
-		m.starting = change
+		m.starting, m.failedStep = change, "start"
 		return m, func() tea.Msg { return startedMsg{m.start(change, &text)} }
 	}
 	m.startText = typed(m.startText, msg)
@@ -597,7 +615,7 @@ func (m Model) startCard(c work.Item, p work.Phase) (Model, tea.Cmd) {
 		}
 		switch {
 		case ok || (m.running[herdr.AgentName(c.Name)] && m.resume != nil):
-			m.starting = c.Name
+			m.starting, m.failedStep = c.Name, "resume"
 			return m, func() tea.Msg { return startedMsg{m.resume(c.Name)} }
 		case kind != "":
 			m.notice = "resume not supported for " + kind
@@ -610,7 +628,7 @@ func (m Model) startCard(c work.Item, p work.Phase) (Model, tea.Cmd) {
 		if m.start == nil {
 			return m, nil
 		}
-		m.starting = c.Name
+		m.starting, m.failedStep = c.Name, "start"
 		return m, func() tea.Msg { return startedMsg{m.start(c.Name, nil)} }
 	}
 	return m, nil
@@ -671,7 +689,7 @@ func (m Model) actCard(c work.Item, p work.Phase, a action) (Model, tea.Cmd) {
 	case p != work.Review:
 		m.notice = c.Name + " is not in Review"
 	default:
-		m.starting, m.verb = c.Name, a.verb
+		m.starting, m.verb, m.failedStep = c.Name, a.verb, string(a.step)
 		return m, func() tea.Msg { return startedMsg{m.act(c.Name, a.step)} }
 	}
 	return m, nil
@@ -778,16 +796,42 @@ func (m Model) view() string {
 	if m.startFor != "" {
 		footer = lipgloss.NewStyle().MaxWidth(m.width).Render("start> " + m.startText + "█")
 	}
-	if m.asking {
-		footer = lipgloss.NewStyle().MaxWidth(m.width).Render(fmt.Sprintf("start wave of %d? y/n", len(m.marks)))
-	}
 	if m.notice != "" {
 		footer = lipgloss.NewStyle().MaxWidth(m.width).Render(m.notice)
 	}
 	if m.starting != "" {
 		footer = lipgloss.NewStyle().MaxWidth(m.width).Render(cmp.Or(m.verb, "starting") + " " + m.starting + "…") // "starting wave…" too
 	}
-	return m.header() + "\n\n" + m.body() + "\n\n" + footer // no trailing newline: the view fills the height exactly
+	body := m.body()
+	switch {
+	case m.failed != "":
+		body = m.placed(m.box(m.failedStep+" failed", m.failed, "any key closes"))
+	case m.asking || m.waving:
+		lines := m.marked()
+		if m.wave.Base != nil && m.wave.Base() != "" {
+			lines = append(lines, "from "+m.wave.Base())
+		}
+		last := "y start · any other key cancels"
+		if m.waving {
+			last = "starting wave…"
+		}
+		body = m.placed(m.box(fmt.Sprintf("start wave of %d?", len(m.marks)), strings.Join(lines, "\n"), last))
+	}
+	return m.header() + "\n\n" + body + "\n\n" + footer // no trailing newline: the view fills the height exactly
+}
+
+// box frames title, body wrapped to the box and last as the wave box and the failure box: the help's frame,
+// at most 60 cells wide or the view's width minus 4.
+func (m Model) box(title, body, last string) string {
+	text := theme.AccentBold.Render(title) + "\n\n" + body + "\n\n" + last
+	inner := max(1, min(60, m.width-4)-4) // less the frame and a space on each side
+	text = lipgloss.NewStyle().Width(min(inner, lipgloss.Width(text))).Render(text)
+	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(theme.Dim).Padding(0, 1).Render(text)
+}
+
+// placed centers box in the body's area.
+func (m Model) placed(box string) string {
+	return lipgloss.Place(m.width, max(1, m.height-4), lipgloss.Center, lipgloss.Center, box)
 }
 
 // body is what the Board shows between the header and the footer.

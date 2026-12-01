@@ -24,13 +24,13 @@
 - [ ] 4.1 Test first: `PrepareWave` returns the existing errors (not open, not in Ready, not on the base) without creating a worktree or record, and on success returns pane, tab and path with the record written
 - [ ] 4.2 Split `start.Wave` into `PrepareWave` (runs in the Board) and `LaunchWave` (launch, focus and forget on failure)
 - [ ] 4.3 Change `boardWave.Start` to run `PrepareWave` in the Board, then spawn `wave-launch <N>`; `wave-launch` reads the record, runs `LaunchWave`, writes its pid as `Watcher` and runs `WatchCoordinator`; a failed launch still goes through `fail` with step `wave`
-- [ ] 4.4 Add `Wave.Base func() string` to `board.Wave`, filled from `worktree.Base(cfg.Base, git)`
+- [x] 4.4 Add `Wave.Base func() string` to `board.Wave`, filled from `worktree.Base(cfg.Base, git)`
 
 ## 5. Board overlays
 
-- [ ] 5.1 Test first: with 3 marks, `s` shows a box listing the three Changes, `from main` and `y start · any other key cancels`; `y` shows `starting wave…`; `n` closes the box and keeps the marks; without a base the `from` line is missing
-- [ ] 5.2 Add the shared `box` helper (rounded frame like help, max 60 cells, centered with `lipgloss.Place` in the body area) and use it for the wave question
-- [ ] 5.3 Test first: a `startedMsg` error opens the failure box titled `<step> failed` with the wrapped error and `any key closes`; the next key or click only closes it; `ctrl+c` quits; a `Notice()` error stays in the footer; a wave failure keeps the marks
+- [x] 5.1 Test first: with 3 marks, `s` shows a box listing the three Changes, `from main` and `y start · any other key cancels`; `y` shows `starting wave…`; `n` closes the box and keeps the marks; without a base the `from` line is missing
+- [x] 5.2 Add the shared `box` helper (rounded frame like help, max 60 cells, centered with `lipgloss.Place` in the body area) and use it for the wave question
+- [x] 5.3 Test first: a `startedMsg` error opens the failure box titled `<step> failed` with the wrapped error and `any key closes`; the next key or click only closes it; `ctrl+c` quits; a `Notice()` error stays in the footer; a wave failure keeps the marks
 - [ ] 5.4 Implement `m.failed`/`m.failedStep` and the key and mouse handling; wrap the busy-agent error in a notice type in `cmd/kanban`
 
 ## 6. Logging box failures

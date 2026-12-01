@@ -118,12 +118,74 @@ func TestEscOrder(t *testing.T) {
 	}
 }
 
+// three is fixture with a third Ready Card, all three marked, with a wave of the given base.
+func three(t *testing.T, base string) (Model, *[][]string) {
+	t.Helper()
+	changes := append(slices.Clone(fixture), work.Item{Name: "c4-foo", Total: 2, Modified: ago(time.Hour), Phase: work.Ready, Artifacts: planned})
+	m := keys(board(t, 120, 30, changes), "2", " ", "j", " ", "j", " ")
+	started := waver(&m, 5, "", nil)
+	if base != "" {
+		m.wave.Base = func() string { return base }
+	}
+	return m, started
+}
+
+func TestWaveBox(t *testing.T) {
+	m, started := three(t, "main")
+	m, cmd := pressKey(m, "s")
+	v := m.View()
+	if cmd != nil || len(m.marks) != 3 {
+		t.Fatalf("s must ask: marks %v", m.marks)
+	}
+	contains(t, v, "start wave of 3?", "from main", "y start · any other key cancels")
+	var lines []string // the marked Changes, one per line in Board order
+	for _, c := range m.all[work.Ready] {
+		lines = append(lines, c.Name)
+	}
+	at := -1
+	for _, name := range lines {
+		i := strings.Index(v, "│ "+name+" ")
+		if i < at {
+			t.Errorf("%s out of Board order or missing:\n%s", name, v)
+		}
+		at = i
+	}
+	if strings.Contains(v, "m2-change-detail") {
+		t.Errorf("the box replaces the Cards:\n%s", v)
+	}
+	m, cmd = pressKey(m, "y")
+	if cmd == nil || len(*started) != 0 || !strings.Contains(m.View(), "starting wave…") || strings.Contains(m.View(), "any other key cancels") {
+		t.Fatalf("y must start in a command and say so:\n%s", m.View())
+	}
+}
+
+func TestWaveBoxNoBase(t *testing.T) {
+	m, _ := three(t, "")
+	m, _ = pressKey(m, "s")
+	if v := m.View(); !strings.Contains(v, "start wave of 3?") || strings.Contains(v, "from ") {
+		t.Errorf("without a base the from line is left out:\n%s", v)
+	}
+	m.wave.Base = func() string { return "" }
+	if v := m.View(); strings.Contains(v, "from ") {
+		t.Errorf("an unknown base leaves the from line out:\n%s", v)
+	}
+}
+
+func TestWaveBoxClick(t *testing.T) {
+	m, started := three(t, "main")
+	m, _ = pressKey(m, "s")
+	m, cmd := mouse(m, 30, 5, tea.MouseButtonLeft)
+	if cmd != nil || m.asking || len(*started) != 0 || len(m.marks) != 3 || m.nav.sel[work.Ready] != 2 {
+		t.Errorf("a click closes the box only: asking %v, marks %v, sel %v", m.asking, m.marks, m.nav.sel)
+	}
+}
+
 func TestWaveStart(t *testing.T) {
 	m := keys(board(t, 120, 30, fixture), "2", "j", " ", "k", " ")
 	started := waver(&m, 5, "", nil)
 	m, cmd := pressKey(m, "s")
-	if cmd != nil || footerOf(m) != "start wave of 2? y/n" {
-		t.Fatalf("s must ask: footer %q", footerOf(m))
+	if cmd != nil || !strings.Contains(m.View(), "start wave of 2?") {
+		t.Fatalf("s must ask:\n%s", m.View())
 	}
 	m, cmd = pressKey(m, "y")
 	if cmd == nil || len(*started) != 0 || footerOf(m) != "starting wave…" {
@@ -146,8 +208,8 @@ func TestWaveCancel(t *testing.T) {
 	started := waver(&m, 5, "", nil)
 	m, _ = pressKey(m, "s")
 	m, cmd := pressKey(m, "n")
-	if cmd != nil || len(*started) != 0 || len(m.marks) != 2 || footerOf(m) != marksFooter {
-		t.Errorf("n must cancel and keep the marks: started %q, footer %q", *started, footerOf(m))
+	if cmd != nil || len(*started) != 0 || len(m.marks) != 2 || footerOf(m) != marksFooter || strings.Contains(m.View(), "start wave") {
+		t.Errorf("n must close the box, cancel and keep the marks: started %q:\n%s", *started, m.View())
 	}
 }
 
@@ -178,7 +240,7 @@ func TestWaveBlocked(t *testing.T) {
 
 func TestWaveStartFails(t *testing.T) {
 	m := keys(board(t, 120, 30, fixture), "2", " ", "j", " ")
-	waver(&m, 5, "", errors.New("worktree create failed"))
+	waver(&m, 5, "", errors.New("c4-foo is not in Ready"))
 	m, _ = pressKey(m, "s")
 	m, cmd := pressKey(m, "y")
 	next, quit := m.Update(cmd())
@@ -186,8 +248,12 @@ func TestWaveStartFails(t *testing.T) {
 	if quit != nil && quit() == tea.Quit() {
 		t.Fatal("a failed wave must keep the Board")
 	}
-	if footerOf(m) != "wave failed: worktree create failed" || len(m.marks) != 2 {
-		t.Errorf("footer %q, marks %v", footerOf(m), m.marks)
+	contains(t, m.View(), "wave failed", "c4-foo is not in Ready", "any key closes")
+	if strings.Contains(m.View(), "start wave") || len(m.marks) != 2 {
+		t.Errorf("the failure box replaces the wave box and the marks stay: marks %v:\n%s", m.marks, m.View())
+	}
+	if m = keys(m, "l"); m.nav.col != 1 || m.failed != "" || footerOf(m) != marksFooter {
+		t.Errorf("the next key only closes the box: col %d, footer %q", m.nav.col, footerOf(m))
 	}
 	if m = keys(m, "l"); m.nav.col != 2 {
 		t.Error("keys must work again after a failed wave")
