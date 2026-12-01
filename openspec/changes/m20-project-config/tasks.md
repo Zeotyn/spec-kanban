@@ -11,10 +11,10 @@
 
 ## 3. Callers
 
-- [ ] 3.1 `showBoard` and `boardConfig.Reload` use `LoadFor(cfgDir, proj)`
-- [ ] 3.2 `kanban start`, `escalate`, `stage`: global config to find the Project, then `LoadFor` for the settings and `sourceFor`
-- [ ] 3.3 `watch`, `wave` subcommands and `sync` use `LoadFor` for their Project
-- [ ] 3.4 Test: a `kanban start` in a Project with a Project config that sets `base` and `instructions` uses both (cmd-level test with a temp config dir)
+- [x] 3.1 `showBoard` and `boardConfig.Reload` use `LoadFor(cfgDir, proj)`
+- [x] 3.2 `kanban start`, `escalate`, `stage`: global config to find the Project, then `LoadFor` for the settings and `sourceFor`
+- [x] 3.3 `watch`, `wave` subcommands and `sync` use `LoadFor` for their Project
+- [x] 3.4 Test: a `kanban start` in a Project with a Project config that sets `base` and `instructions` uses both (cmd-level test with a temp config dir)
 
 ## 4. Docs
 
