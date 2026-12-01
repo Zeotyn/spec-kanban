@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.0 - 2026-12-01
+
 - Per-Project settings: a Project can override any key of `config.json` in `projects/<id>.json` in the plugin's config directory, holding `"project"` with its absolute path; each key it sets wins over the global file. Use it for a `base`, `source`, `commit` or `hide` that differs per Project. The file never lives in the repository. A broken one is ignored with a warning, and the global settings apply. See the README's Settings section for the file name.
 - Settings form: `c` on the Board now opens a form instead of `config.json` in `$EDITOR`. It lists all nine settings with their value, their origin (project, global or default) and a help text, on a Global and a Project level (`tab`); `←`/`→` step through choices, `space` toggles, `⏎` edits `instructions` and `prompt` in `$EDITOR`, `⌫` unsets a row, `u` discards changes and `E` opens the level's file as is. `esc` saves only the keys set on each level, atomically, and the Board reloads as before. A broken file is copied to `<file>.bak` first and opens with a warning. Pressing `c` no longer creates `config.json`.
 - **Behaviour change:** without `base` in the config, a new worktree and a wave's `wave-<N>` now start from the branch the project is checked out on, not from the default branch. Only a detached HEAD falls back to `origin/HEAD`, `main`, `master` or `develop`. A Change planned on `develop` no longer fails with `is not on main`, and `"commit": true` now applies on any branch. Set `base` to keep a fixed target.
