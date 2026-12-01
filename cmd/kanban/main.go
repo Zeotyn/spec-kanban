@@ -478,10 +478,11 @@ func watch(proj, change, mainPane, base string, resumed bool, run herdr.Runner) 
 	if proj == "" {
 		return
 	}
-	cfg, _ := config.LoadFor(config.Dir(run), proj) // a broken config was already shown by the Board
+	cfgDir := config.Dir(run)
+	cfg, _ := config.LoadFor(cfgDir, proj) // a broken config was already shown by the Board
 	_, sourceFor := sources(cfg)
 	src := sourceFor(proj)
-	detect, layeredFor := layered(config.Dir(run)) // the sidebar pass after a marker syncs every Project
+	detect, layeredFor := layered(cfgDir) // the sidebar pass after a marker syncs every Project
 	dir, git, loadGit := cache.Dir(), gitCLI(proj), gitCLI(proj)
 	if !cfg.Worktree { // the agent works in the Project: a leftover checkout of the Change must not supply its Progress
 		loadGit = func(...string) ([]byte, error) { return nil, errors.New("worktree off") }
