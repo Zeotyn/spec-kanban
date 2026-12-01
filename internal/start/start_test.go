@@ -2,6 +2,7 @@ package start
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -498,13 +499,48 @@ func TestPrepareWorktree(t *testing.T) {
 			if tt.wantGit != "" && !slices.Contains(tt.git.calls, tt.wantGit) {
 				t.Errorf("git calls %q lack %q", tt.git.calls, tt.wantGit)
 			}
-			if tt.wt == off && len(tt.git.calls) != 0 {
+			if !tt.wt.On && len(tt.git.calls) != 0 {
 				t.Errorf("worktree off must not call git, got %q", tt.git.calls)
 			}
 			for _, c := range h.calls {
 				if strings.Contains(c, "--trust-repository") || strings.HasPrefix(c, "worktree create") && strings.Contains(c, "--path") {
 					t.Errorf("call %q must not trust the repository or set the worktree path", c)
 				}
+			}
+		})
+	}
+}
+
+func TestPrepareRecordsBase(t *testing.T) {
+	boom := errors.New("boom")
+	branch := map[string]string{"rev-parse --verify --quiet refs/heads/" + change: "1234\n", "cat-file -e " + change + ":openspec/changes/" + change: ""}
+	tests := []struct {
+		name string
+		base string
+		git  *fakeGit
+		fail map[string]error
+		want []string
+	}{
+		{"new branch from the detected base", "", gitWith(nil, proj, "main"), nil, []string{change + " main"}},
+		{"new branch from the current branch", "",
+			gitWith(map[string]string{"branch --show-current": "develop\n", "cat-file -e develop:openspec/changes/" + change: ""}, proj, "develop"),
+			nil, []string{change + " develop"}},
+		{"wave member", "wave-3", gitWith(map[string]string{"cat-file -e wave-3:openspec/changes/" + change: ""}, proj, "main"),
+			nil, []string{change + " wave-3"}},
+		{"existing branch", "", gitWith(branch, proj, "main"), nil, nil},
+		{"linked checkout", "", gitWith(nil, proj, "main", wt, change), nil, nil},
+		{"worktree create fails", "", gitWith(nil, proj, "main"), map[string]error{"worktree create": boom}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []string
+			w := Worktree{On: true, Base: tt.base, Record: func(c, base string) { got = append(got, c+" "+base) }}
+			fail := map[string]error{"agent get": notFound}
+			maps.Copy(fail, tt.fail)
+			h := &fakeHerdr{t: t, fail: fail, out: map[string]string{"worktree create": "worktree-create.json", "worktree open": "worktree-open.json"}}
+			_, _, _ = Prepare(proj, change, w, h.run, src, tt.git.run)
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("recorded %q, want %q", got, tt.want)
 			}
 		})
 	}

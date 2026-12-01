@@ -20,11 +20,13 @@ import (
 )
 
 // Worktree holds the worktree settings: whether Start works in the Change's checkout, the
-// configured base of a new worktree ("" to detect it), and whether Start commits the plan there.
+// configured base of a new worktree ("" to detect it), whether Start commits the plan there, and
+// Record, which, when set, is told the base of each branch Start creates.
 type Worktree struct {
 	On     bool
 	Base   string
 	Commit bool
+	Record func(change, base string)
 }
 
 // Start sends prompt to a herdr agent of kind named after the Change: Prepare, then Launch when the
@@ -186,7 +188,11 @@ func place(project, change string, wt Worktree, run herdr.Runner, src work.Sourc
 	if _, err := git("cat-file", "-e", ref+":"+src.Rel(change)); err != nil {
 		return "", "", "", notOn(change, ref)
 	}
-	return createWorktree(project, change, base, run)
+	pane, tab, dir, err = createWorktree(project, change, base, run)
+	if err == nil && base != "" && wt.Record != nil {
+		wt.Record(change, base)
+	}
+	return pane, tab, dir, err
 }
 
 // commitPlan commits the uncommitted files under rel, and only those, as "docs: plan <change>" when the

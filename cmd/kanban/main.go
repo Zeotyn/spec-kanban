@@ -250,8 +250,14 @@ func startChange(change string, stderr io.Writer, run herdr.Runner) error {
 	}
 	src := sourceFor(proj)
 	kind := start.Kind(cfg.Agent, os.Getenv("HERDR_PANE_ID"), run)
-	wt := start.Worktree{On: cfg.Worktree, Base: cfg.Base, Commit: cfg.Commit}
+	wt := start.Worktree{On: cfg.Worktree, Base: cfg.Base, Commit: cfg.Commit, Record: recordBase(proj)}
 	return start.Start(proj, change, kind, cfg.PromptFor(change, src.Prompt(proj, kind)), wt, run, src, gitCLI(proj))
+}
+
+// recordBase records the base of each branch Start creates for proj where the Handoff and the Spec Kit
+// merge check find it; a lost record only leaves them to the base by the rule.
+func recordBase(proj string) func(change, base string) {
+	return func(change, base string) { _ = cache.WriteBase(cache.UserDir(), proj, change, base) }
 }
 
 // showBoard runs the Board UI. No cwd fallback: herdr starts the pane in the plugin root,
@@ -264,7 +270,9 @@ func showBoard(proj string) error {
 	_, sourceFor := sources(cfg)
 	src := sourceFor(proj)
 	git := gitCLI(proj)
-	wt := func() start.Worktree { return start.Worktree{On: cfg.Worktree, Base: cfg.Base, Commit: cfg.Commit} }
+	wt := func() start.Worktree {
+		return start.Worktree{On: cfg.Worktree, Base: cfg.Base, Commit: cfg.Commit, Record: recordBase(proj)}
+	}
 	startOne := func(change string, text *string) error { // no checkOpen: the Board only offers open Changes, and it costs ~0.65 s
 		pane, tab, err := start.Prepare(proj, change, wt(), herdr.Exec, src, git)
 		if err != nil || pane == "" {

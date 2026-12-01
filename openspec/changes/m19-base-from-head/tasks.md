@@ -10,9 +10,9 @@
 
 ## 3. Start records the base
 
-- [ ] 3.1 Test first: `start.place` calls the injected recorder with the base only when it creates a new branch, not on reuse, not on failure; a wave member records `wave-<N>`
-- [ ] 3.2 Add the recorder to `start.Worktree` and call it after `createWorktree` succeeds
-- [ ] 3.3 Wire it in `cmd/kanban` for `kanban start`, the Board's Start and Run, and `wave start`
+- [x] 3.1 Test first: `start.place` calls the injected recorder with the base only when it creates a new branch, not on reuse, not on failure; a wave member records `wave-<N>`
+- [x] 3.2 Add the recorder to `start.Worktree` and call it after `createWorktree` succeeds
+- [x] 3.3 Wire it in `cmd/kanban` for `kanban start`, the Board's Start and Run, and `wave start`
 
 ## 4. Readers use the record
 
