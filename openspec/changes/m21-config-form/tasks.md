@@ -22,8 +22,8 @@
 
 ## 4. Docs
 
-- [ ] 4.1 README: key table `c` row, Settings section describes the form, keeps the key table
-- [ ] 4.2 CHANGELOG under Unreleased
+- [x] 4.1 README: key table `c` row, Settings section describes the form, keeps the key table
+- [x] 4.2 CHANGELOG under Unreleased
 
 ## 5. Check
 
