@@ -253,6 +253,25 @@ func TestLaunchWatches(t *testing.T) {
 	}
 }
 
+func TestHandoffBase(t *testing.T) {
+	user, proj := userDir(t), t.TempDir()
+	if got := handoffBase(proj, "m1", "", "release/2.x"); got != "release/2.x" {
+		t.Errorf("no record: got %q, want the configured base", got)
+	}
+	if got := handoffBase(proj, "m1", "wave-1", "release/2.x"); got != "wave-1" {
+		t.Errorf("no record: got %q, want the wave's base", got)
+	}
+	if err := cache.WriteBase(user, proj, "m1", "develop"); err != nil { // Branch switched after Start: the record wins
+		t.Fatal(err)
+	}
+	if got := handoffBase(proj, "m1", "", "release/2.x"); got != "develop" {
+		t.Errorf("recorded: got %q, want develop", got)
+	}
+	if got := handoffBase(proj, "m1", "wave-1", "release/2.x"); got != "wave-1" {
+		t.Errorf("a wave member that reused its branch: got %q, want the wave's base", got)
+	}
+}
+
 func TestRunCommand(t *testing.T) {
 	t.Setenv("KANBAN_PROJECT", t.TempDir()) // from the Board, and still not watched
 	var calls []string
@@ -534,7 +553,7 @@ func TestStartChangeKeepsPromptOverInstructions(t *testing.T) {
 }
 
 func TestLacking(t *testing.T) {
-	op, sk := lacking(openspec.New(nil)), lacking(speckit.New(nil, ""))
+	op, sk := lacking(openspec.New(nil)), lacking(speckit.New(nil, "", nil))
 	if got := op(work.Verify) + op(work.Archive); got != "" {
 		t.Errorf("OpenSpec names both commands, got %q", got)
 	}
@@ -567,7 +586,7 @@ func TestBoardPrompt(t *testing.T) {
 			"/opsx:apply m1-board-view with ponytail, TDD, subagents and review loops"},
 		{"Start with configured instructions", config.Config{Instructions: "with ponytail, TDD, subagents and review loops"}, openspec.New(nil), "m1-board-view", nil,
 			"/opsx:apply m1-board-view with ponytail, TDD, subagents and review loops"},
-		{"Start a Spec Kit Feature", config.Config{}, speckit.New(nil, ""), "001-user-login-email", nil, "/speckit-implement"},
+		{"Start a Spec Kit Feature", config.Config{}, speckit.New(nil, "", nil), "001-user-login-email", nil, "/speckit-implement"},
 		{"S replaces the instructions", config.Config{Instructions: "with TDD"}, openspec.New(nil), "m16-adjust-start-and-config", ptr("with TDD, no new dependencies"),
 			"/opsx:apply m16-adjust-start-and-config with TDD, no new dependencies"},
 		{"S without instructions configured", config.Config{}, openspec.New(nil), "m1-board-view", ptr("quickly"), "/opsx:apply m1-board-view quickly"},

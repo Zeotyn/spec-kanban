@@ -18,14 +18,14 @@
 Alternative: a new config value such as `"base": "@current"`. Rejected: opt-in, and the user wants the current branch as the default.
 
 ### D2: Record the base where the branch is created
-`cache.WriteBase(user, proj, change, ref)` / `ReadBase(user, proj, change) (string, bool)` / `ReadBases(user, proj) map[string]string`, stored as plain text under `bases/<hash(project)>/<change>` in `cache.UserDir()` next to the Main records, so a worktree agent and the Board agree. `start.place` writes it only on the path that creates a new branch (`ref = worktree.Base(...)`), after `createWorktree` succeeds; reuse paths write nothing. Wave members go through the same path with `Base: wave-<N>`, so they record `wave-<N>`. Recording is best effort: a failed write does not fail Start (the Handoff falls back to the rule).
+`cache.WriteBase(user, proj, change, ref)` / `ReadBase(user, proj, change) (string, bool)` / `ReadBases(user, proj) map[string]string`, stored as plain text under `bases/<hash(project)>/<change>` in `cache.UserDir()` next to the Main records, so a worktree agent and the Board agree. `start.place` writes it only on the path that creates a new branch (`ref = worktree.Base(...)`), after `createWorktree` succeeds; reuse paths write nothing. Wave members go through the same path with `Base: wave-<N>`, so they record `wave-<N>`. It also records when `createWorktree` fails but the branch exists afterwards (herdr made it but its output was broken), and never records `HEAD`, which names no branch to merge back into. Recording is best effort: a failed write does not fail Start (the Handoff falls back to the rule).
 `place` gets the record function injected (a field on `Worktree`, e.g. `Record func(change, base string)`, nil in tests that do not care), so `internal/start` stays free of direct cache paths, like the other injected runners.
 
 ### D3: Readers prefer the record
-- Handoff (`watch.go`): `base := recorded` when a record exists, else `worktree.Base(w.Base, git)`. `Watched` gets the record lookup injected the same way. The existing wave override (`cmp.Or(base, cfg.Base)` in `cmd/kanban`) stays as the fallback rule for unrecorded members.
+- Handoff: `cmd/kanban` passes `cmp.Or(base, recorded, cfg.Base)` as `Watched.Base`: a wave member's wave branch first (a member that reused an older branch keeps that branch's earlier record), then the record, then the configured base, and `watch.go` keeps calling `worktree.Base(w.Base, git)`, which returns a non-empty `Base` as is. The record is written before the agent is launched, so reading it when the watcher starts is the same as reading it at the Handoff, and `internal/start` needs no new field.
 - Spec Kit: `speckit.New(git, base, bases func(project string) map[string]string)`. `archive` groups the Review Features by `bases[name]`, else the rule's base, and runs `git branch --merged <base>` once per distinct base. A failing call archives none of that group.
 
-The record wins over a later change of `base` in the config: it states where the branch came from, which is what a merge needs.
+Apart from a wave member's wave branch, the record wins over a later change of `base` in the config: it states where the branch came from, which is what a merge needs.
 
 ### D4: No cleanup
 Records are a few bytes and are replaced by the next Start that creates the branch again. Nothing deletes them, like sessions and Main records.

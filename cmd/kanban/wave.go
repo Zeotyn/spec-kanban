@@ -171,7 +171,7 @@ func startMember(w cache.Wave, change string, stdout io.Writer, run herdr.Runner
 	if warn != nil {
 		fmt.Fprintln(os.Stderr, "kanban:", warn)
 	}
-	pane, _, err := start.PrepareUnfocused(w.Project, change, start.Worktree{On: true, Base: w.Branch}, run, src, git)
+	pane, _, err := start.PrepareUnfocused(w.Project, change, start.Worktree{On: true, Base: w.Branch, Record: recordBase(w.Project)}, run, src, git)
 	if err != nil {
 		return err
 	}

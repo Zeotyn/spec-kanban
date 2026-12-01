@@ -250,8 +250,21 @@ func startChange(change string, stderr io.Writer, run herdr.Runner) error {
 	}
 	src := sourceFor(proj)
 	kind := start.Kind(cfg.Agent, os.Getenv("HERDR_PANE_ID"), run)
-	wt := start.Worktree{On: cfg.Worktree, Base: cfg.Base, Commit: cfg.Commit}
+	wt := start.Worktree{On: cfg.Worktree, Base: cfg.Base, Commit: cfg.Commit, Record: recordBase(proj)}
 	return start.Start(proj, change, kind, cfg.PromptFor(change, src.Prompt(proj, kind)), wt, run, src, gitCLI(proj))
+}
+
+// recordBase records the base of each branch Start creates for proj where the Handoff and the Spec Kit
+// merge check find it; a lost record only leaves them to the base by the rule.
+func recordBase(proj string) func(change, base string) {
+	return func(change, base string) { _ = cache.WriteBase(cache.UserDir(), proj, change, base) }
+}
+
+// handoffBase is the base the Handoff of change merges into: base (a wave member's wave branch), else
+// the one recorded when Start created its branch, else configured; "" leaves it to the rule.
+func handoffBase(proj, change, base, configured string) string {
+	recorded, _ := cache.ReadBase(cache.UserDir(), proj, change)
+	return cmp.Or(base, recorded, configured)
 }
 
 // showBoard runs the Board UI. No cwd fallback: herdr starts the pane in the plugin root,
@@ -264,7 +277,9 @@ func showBoard(proj string) error {
 	_, sourceFor := sources(cfg)
 	src := sourceFor(proj)
 	git := gitCLI(proj)
-	wt := func() start.Worktree { return start.Worktree{On: cfg.Worktree, Base: cfg.Base, Commit: cfg.Commit} }
+	wt := func() start.Worktree {
+		return start.Worktree{On: cfg.Worktree, Base: cfg.Base, Commit: cfg.Commit, Record: recordBase(proj)}
+	}
 	startOne := func(change string, text *string) error { // no checkOpen: the Board only offers open Changes, and it costs ~0.65 s
 		pane, tab, err := start.Prepare(proj, change, wt(), herdr.Exec, src, git)
 		if err != nil || pane == "" {
@@ -475,7 +490,7 @@ func watch(proj, change, mainPane, base string, resumed bool, run herdr.Runner) 
 	user := cache.UserDir()                           // where kanban escalate finds them
 	_ = cache.WriteMain(user, proj, change, mainPane) // a lost record only leaves Escalation to the marker
 	cache.ClearMark(user, proj, change)
-	start.Watch(start.Watched{Project: proj, Change: change, Main: mainPane, Base: cmp.Or(base, cfg.Base), On: cfg.Worktree, Resumed: resumed,
+	start.Watch(start.Watched{Project: proj, Change: change, Main: mainPane, Base: handoffBase(proj, change, base, cfg.Base), On: cfg.Worktree, Resumed: resumed,
 		Load:      loader(dir, proj, src, loadGit),
 		Source:    src,
 		Record:    func(s herdr.Session) { _ = cache.WriteSession(dir, proj, change, s) }, // a lost record only stops resume from the Board
@@ -730,7 +745,7 @@ func syncLoad(dir string, sourceFor func(proj string) work.Source, git func(proj
 // sources returns detect, which accepts a dir any Source recognises, and sourceFor, which picks
 // proj's Source: Spec Kit when it recognises proj and cfg prefers it or OpenSpec does not, else OpenSpec.
 func sources(cfg config.Config) (detect func(dir string) bool, sourceFor func(proj string) work.Source) {
-	op, sk := openspec.New(openspecCLI), speckit.New(gitCLI, cfg.Base)
+	op, sk := openspec.New(openspecCLI), speckit.New(gitCLI, cfg.Base, func(p string) map[string]string { return cache.ReadBases(cache.UserDir(), p) })
 	detect = func(dir string) bool { return op.Detect(dir) || sk.Detect(dir) }
 	sourceFor = func(proj string) work.Source {
 		if sk.Detect(proj) && (cfg.Source == "speckit" || !op.Detect(proj)) {

@@ -71,19 +71,19 @@ func TestBase(t *testing.T) {
 		want       string
 		calls      []string
 	}{
-		{"configured", "release", nil, "release", nil},
-		{"origin head with local", "", map[string]string{head: "origin/develop\n", ref("develop"): "x\n"},
-			"develop", []string{head, ref("develop")}},
-		{"origin head without local", "", map[string]string{head: "origin/develop\n"},
-			"origin/develop", []string{head, ref("develop")}},
-		{"no origin head", "", map[string]string{ref("master"): "x\n", ref("develop"): "x\n"},
-			"master", []string{head, ref("main"), ref("master")}},
-		{"current branch", "", map[string]string{cur: "feature\n"},
-			"feature", []string{head, ref("main"), ref("master"), ref("develop"), cur}},
+		{"configured", "release", map[string]string{cur: "develop\n"}, "release", nil},
+		{"current branch", "", map[string]string{cur: "feature\n", head: "origin/main\n", ref("main"): "x\n"},
+			"feature", []string{cur}},
+		{"origin head with local", "", map[string]string{cur: "\n", head: "origin/develop\n", ref("develop"): "x\n"},
+			"develop", []string{cur, head, ref("develop")}},
+		{"origin head without local", "", map[string]string{cur: "\n", head: "origin/develop\n"},
+			"origin/develop", []string{cur, head, ref("develop")}},
+		{"no origin head", "", map[string]string{cur: "\n", ref("master"): "x\n", ref("develop"): "x\n"},
+			"master", []string{cur, head, ref("main"), ref("master")}},
 		{"detached", "", map[string]string{cur: "\n"},
-			"HEAD", []string{head, ref("main"), ref("master"), ref("develop"), cur}},
+			"HEAD", []string{cur, head, ref("main"), ref("master"), ref("develop")}},
 		{"git failing", "", nil,
-			"HEAD", []string{head, ref("main"), ref("master"), ref("develop"), cur}},
+			"HEAD", []string{cur, head, ref("main"), ref("master"), ref("develop")}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

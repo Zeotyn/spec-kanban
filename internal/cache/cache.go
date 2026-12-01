@@ -164,6 +164,49 @@ func WriteMain(dir, project, change, pane string) error {
 	return writeAtomic(mains(dir, project), change, []byte(pane))
 }
 
+// bases is where the ref each of project's Change branches started from is recorded, one file per Change.
+func bases(dir, project string) string { return filepath.Join(dir, "bases", hash(project)) }
+
+// ReadBase returns the base recorded for change of project in dir and whether there is a readable,
+// non-empty record.
+func ReadBase(dir, project, change string) (string, bool) {
+	if dir == "" {
+		return "", false
+	}
+	data, err := os.ReadFile(filepath.Join(bases(dir, project), change))
+	return string(data), err == nil && len(data) > 0
+}
+
+// WriteBase records ref as the base of change of project in dir atomically, replacing the previous record.
+func WriteBase(dir, project, change, ref string) error {
+	if dir == "" {
+		return errors.New("cache: no directory")
+	}
+	return writeAtomic(bases(dir, project), change, []byte(ref))
+}
+
+// ReadBases returns the recorded bases of project's Changes, Change → ref, skipping unreadable
+// files; nil when there are none.
+func ReadBases(dir, project string) map[string]string {
+	if dir == "" {
+		return nil
+	}
+	entries, err := os.ReadDir(bases(dir, project))
+	if err != nil {
+		return nil
+	}
+	var got map[string]string
+	for _, e := range entries {
+		if ref, ok := ReadBase(dir, project, e.Name()); ok {
+			if got == nil {
+				got = map[string]string{}
+			}
+			got[e.Name()] = ref
+		}
+	}
+	return got
+}
+
 // marks is where the attention markers of project's Changes live, one file per Change.
 func marks(dir, project string) string { return filepath.Join(dir, "attention", hash(project)) }
 

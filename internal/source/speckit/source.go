@@ -18,12 +18,16 @@ import (
 // Source is the Spec Kit work.Source; git runs git inside a directory, base is the configured base
 // ("" to detect it).
 type Source struct {
-	git  func(dir string) herdr.Runner
-	base string
+	git   func(dir string) herdr.Runner
+	base  string
+	bases func(project string) map[string]string
 }
 
-// New returns the Spec Kit Source that reads merge state through git against base.
-func New(git func(dir string) herdr.Runner, base string) *Source { return &Source{git, base} }
+// New returns the Spec Kit Source that reads merge state through git against each Feature's base:
+// the one bases records for it (nil for none), else base, else the base by the rule.
+func New(git func(dir string) herdr.Runner, base string, bases func(project string) map[string]string) *Source {
+	return &Source{git, base, bases}
+}
 
 // Detect reports whether dir holds both a .specify and a specs directory.
 func (*Source) Detect(dir string) bool {

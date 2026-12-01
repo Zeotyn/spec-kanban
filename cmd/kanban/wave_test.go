@@ -320,6 +320,9 @@ func waveStart(t *testing.T, existing bool) {
 	if out.String() != "started c4-foo\n" {
 		t.Errorf("printed %q", out.String())
 	}
+	if got, ok := cache.ReadBase(cache.UserDir(), w.Project, "c4-foo"); existing && ok || !existing && got != "wave-1" {
+		t.Errorf("recorded base %q, %v", got, ok)
+	}
 }
 
 func TestWaveMember(t *testing.T) {

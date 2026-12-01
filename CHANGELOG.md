@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Behaviour change:** without `base` in the config, a new worktree and a wave's `wave-<N>` now start from the branch the project is checked out on, not from the default branch. Only a detached HEAD falls back to `origin/HEAD`, `main`, `master` or `develop`. A Change planned on `develop` no longer fails with `is not on main`, and `"commit": true` now applies on any branch. Set `base` to keep a fixed target.
+- kanban records the base of each branch Start or a wave member creates. The Handoff asks to merge into that base, and a Spec Kit Feature is Archived when its branch is merged into it, even after you switch the project to another branch.
 - Setup: the new action `spec-kanban-setup` (`herdr plugin action invoke spec-kanban-setup`) adds the `prefix+o` keybinding, the sidebar rows and the sidebar widths to herdr's `config.toml` in a popup and lists each item as added, already there or skipped. It keeps your comments and order, writes a backup next to the file first, restores it when `herdr config check` reports new issues, and reloads the config. A second run changes nothing; an existing `prefix+o` binding is kept and reported. `kanban setup` does the same in a shell. The README starts with a Quick start.
 
 ## 0.5.0 - 2026-11-30

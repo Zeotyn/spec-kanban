@@ -105,7 +105,7 @@ func TestSpecKitSpecOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	it := work.Item{Name: "001-a"}
-	m := New(func() work.Docs { return speckit.New(nil, "").Docs(p, it) }, it, "h", 120, 24)
+	m := New(func() work.Docs { return speckit.New(nil, "", nil).Docs(p, it) }, it, "h", 120, 24)
 	if m.tabs() != 2 || m.tab != 1 {
 		t.Errorf("tabs %d, shown %d; want 2 tabs, Spec shown", m.tabs(), m.tab)
 	}
