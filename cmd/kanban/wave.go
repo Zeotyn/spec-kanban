@@ -282,7 +282,7 @@ func startMember(w cache.Wave, change string, stdout io.Writer, run herdr.Runner
 // failure with fail, and watches it as the Board's watcher would, with the coordinator
 // as its Main pane and the wave branch as its base.
 func waveMember(proj string, n int, change, pane, kind, prompt string, run herdr.Runner) error {
-	w, ok := cache.FindWave(cache.UserDir(), n, proj)
+	w, ok := waveOf(cache.UserDir(), n, proj) // exact: proj is the wave's Project
 	err := fmt.Errorf("unknown wave %d", n)
 	if ok {
 		reportable(w.Project, change, w.Coordinator)

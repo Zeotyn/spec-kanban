@@ -58,6 +58,8 @@ See proposal.md for motivation. How waves work today:
 - [The coordinator never settles after `wave finish`, for example because it keeps working] → The pane stays open until it does. That is correct: it has not ended its turn.
 - [PID reuse makes a dead watcher look alive] → No prompt goes out. The user sees the coordinator's end-your-turn line and the open tab. It is rare and needs a reboot between start and finish. Accepted.
 - [Both the watcher and the fallback send] → Avoided because `HandedOff` is set before sending. A torn read across two processes is the same window as the existing wave record writes, so it is accepted.
+- [herdr goes away between `wave finish` and the coordinator's settle] → The watcher records the Handoff and cannot deliver it, since herdr is gone. The prompt is lost, as it was before m22. Accepted.
+- [`agent wait` fails while the coordinator still runs, and the coordinator runs `wave finish` before the watcher clears its pid] → `wave finish` leaves the prompt to a watcher that is exiting. It needs a herdr glitch in a window of one file read. Accepted.
 - [The Board now runs the worktree creation for a wave, so it stays open longer, about 1 to 2 s] → The same cost Start already has. The box says `starting wave…` meanwhile.
 - [A wave record written before m22 has no `Watcher`] → It is treated as dead, which gives today's behaviour plus the close step.
 
