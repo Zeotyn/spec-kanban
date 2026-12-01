@@ -23,9 +23,9 @@
 
 ## 5. Docs
 
-- [ ] 5.1 ADR 0011 "Base from the current branch", pointer in ADR 0007
-- [ ] 5.2 README: worktree section and `base` setting describe the new order and the recorded base
-- [ ] 5.3 CHANGELOG under Unreleased, marked as a behaviour change
+- [x] 5.1 ADR 0011 "Base from the current branch", pointer in ADR 0007
+- [x] 5.2 README: worktree section and `base` setting describe the new order and the recorded base
+- [x] 5.3 CHANGELOG under Unreleased, marked as a behaviour change
 
 ## 6. Check
 
