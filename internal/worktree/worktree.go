@@ -43,11 +43,17 @@ func List(git herdr.Runner) []Checkout {
 	return all
 }
 
-// Base names what a new worktree branches from: configured, else the default branch of origin
-// (its local branch when there is one), else main, master or develop, else the current branch.
+// Base names what a new worktree branches from: configured, else the current branch. On no
+// branch (detached HEAD), the default branch of origin (its local branch when there is one),
+// else main, master or develop, else HEAD.
 func Base(configured string, git herdr.Runner) string {
 	if configured != "" {
 		return configured
+	}
+	if out, err := git("branch", "--show-current"); err == nil {
+		if name := strings.TrimSpace(string(out)); name != "" {
+			return name
+		}
 	}
 	local := func(name string) bool {
 		_, err := git("rev-parse", "--verify", "--quiet", "refs/heads/"+name)
@@ -64,11 +70,6 @@ func Base(configured string, git herdr.Runner) string {
 	}
 	for _, name := range []string{"main", "master", "develop"} {
 		if local(name) {
-			return name
-		}
-	}
-	if out, err := git("branch", "--show-current"); err == nil {
-		if name := strings.TrimSpace(string(out)); name != "" {
 			return name
 		}
 	}

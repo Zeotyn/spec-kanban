@@ -190,8 +190,8 @@ func TestMergedRule(t *testing.T) {
 		{"merged but checked out", "main", map[string][]byte{"branch --merged main": []byte("main /p\n001-review /wt/001-review\n")}, work.Review,
 			[]string{p + ": branch --merged main --format=%(refname:short) %(worktreepath)"}},
 		{"git fails", "main", nil, work.Review, []string{p + ": branch --merged main --format=%(refname:short) %(worktreepath)"}},
-		{"detected base", "", map[string][]byte{"rev-parse --verify --quiet refs/heads/main": {}, "branch --merged main": []byte(listed)}, work.Archived,
-			[]string{p + ": symbolic-ref --short refs/remotes/origin/HEAD", p + ": rev-parse --verify --quiet refs/heads/main", p + ": branch --merged main --format=%(refname:short) %(worktreepath)"}},
+		{"detected base", "", map[string][]byte{"branch --show-current": []byte("develop\n"), "branch --merged develop": []byte(listed)}, work.Archived,
+			[]string{p + ": branch --show-current", p + ": branch --merged develop --format=%(refname:short) %(worktreepath)"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

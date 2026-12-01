@@ -1,7 +1,7 @@
 ## 1. Base rule
 
-- [ ] 1.1 Test first: `worktree.Base` returns the configured base, else the current branch, and only on an empty `branch --show-current` falls back to `origin/HEAD`, `main`/`master`/`develop`, `HEAD` (update `TestBase`)
-- [ ] 1.2 Reorder `worktree.Base` and its doc comment
+- [x] 1.1 Test first: `worktree.Base` returns the configured base, else the current branch, and only on an empty `branch --show-current` falls back to `origin/HEAD`, `main`/`master`/`develop`, `HEAD` (update `TestBase`)
+- [x] 1.2 Reorder `worktree.Base` and its doc comment
 
 ## 2. Base record
 
