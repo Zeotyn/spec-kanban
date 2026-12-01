@@ -285,3 +285,36 @@ func Resume(change string, s herdr.Session, pane, tab string, run herdr.Runner) 
 	}
 	return nil
 }
+
+// WatchCoordinator follows the coordinator agent name of a wave until it goes away or hands off. At
+// each settle it asks finish for the finish prompt: ok is false while the wave is not finished, and
+// text is "" when the prompt already went out another way. With a prompt it closes the coordinator's
+// pane, which closes a tab or worktree workspace with nothing else open, then hands the prompt to
+// the Main agent in pane main, else shows it as the herdr notification title. It sends no Stall.
+func WatchCoordinator(name, main, title string, finish func() (text string, ok bool), run herdr.Runner) {
+	run("agent", "wait", name, "--until", "working", "--timeout", "60000") // it may have finished its turn already
+	for {
+		if _, err := run("agent", "wait", name); err != nil {
+			return // the coordinator exited, its pane was closed or herdr went away
+		}
+		a, err := getAgent(run, name)
+		if err != nil {
+			return
+		}
+		if a.Status != "idle" && a.Status != "done" && a.Status != "blocked" {
+			continue // its next turn began before it was read
+		}
+		if text, ok := finish(); ok {
+			if text != "" {
+				run("pane", "close", a.Pane)
+				if !Tell(run, main, a.Pane, text) {
+					run("notification", "show", title, "--body", text)
+				}
+			}
+			return
+		}
+		if _, err := run("agent", "wait", name, "--until", "working"); err != nil {
+			return
+		}
+	}
+}

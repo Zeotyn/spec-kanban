@@ -3,13 +3,16 @@ package main
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zeotyn/spec-kanban/internal/cache"
+	"github.com/zeotyn/spec-kanban/internal/config"
 	"github.com/zeotyn/spec-kanban/internal/herdr"
 	"github.com/zeotyn/spec-kanban/internal/source/openspec"
 	"github.com/zeotyn/spec-kanban/internal/work"
@@ -228,8 +231,9 @@ func TestWaveFinish(t *testing.T) {
 				t.Fatal(err)
 			}
 			text := "Wave 1 is finished: archived on wave-1: f5-bar; dropped: c4-foo. 1. Review branch wave-1 in its worktree " + w.Path +
-				". 2. Merge it into main. 3. Remove the worktree with git worktree remove " + w.Path + ", never with --force, and keep the branch." +
-				" 4. If the merge or the removal does not go through cleanly, stop and tell the user."
+				". 2. Merge it into main. 3. Close the coordinator's pane with herdr pane close w3:p1." +
+				" 4. Remove the worktree with git worktree remove " + w.Path + ", never with --force, and keep the branch." +
+				" 5. If the merge or the removal does not go through cleanly, stop and tell the user."
 			want, printed := []string{"agent get w1:p9", readScreen, "agent prompt w1:p9 " + text}, "Sent to the Main agent.\n"
 			if !main {
 				want, printed = []string{"agent get w1:p9", "notification show spec-kanban: wave 1 finished --body " + text}, "No Main agent took it; herdr shows a notification.\n"
@@ -237,10 +241,77 @@ func TestWaveFinish(t *testing.T) {
 			if !reflect.DeepEqual(calls, want) || out.String() != printed {
 				t.Errorf("herdr calls\n got %q\nwant %q\nprinted %q", calls, want, out.String())
 			}
-			if got, _ := cache.FindWave(cache.UserDir(), 1, w.Path); !got.Finished {
-				t.Error("the wave must be finished")
+			if got, _ := cache.FindWave(cache.UserDir(), 1, w.Path); !got.Finished || !got.HandedOff {
+				t.Errorf("the wave must be finished and handed off: %+v", got)
 			}
 		})
+	}
+	dead := exec.Command("true")
+	if err := dead.Run(); err != nil {
+		t.Fatal(err)
+	}
+	for name, pid := range map[string]int{"live watcher": os.Getpid(), "dead watcher": dead.Process.Pid} {
+		t.Run(name, func(t *testing.T) {
+			w, sourceFor := waveFixture(t, "c4-foo")
+			mkdirs(t, w.Path, "openspec/changes/archive/2026-11-13-f5-bar")
+			w.Dropped, w.Watcher = []string{"c4-foo"}, pid
+			if err := cache.WriteWave(cache.UserDir(), w); err != nil {
+				t.Fatal(err)
+			}
+			var calls []string
+			var out strings.Builder
+			if err := wave([]string{"finish", "1"}, w.Path, &out, recorder(&calls, true), sourceFor, noGitFor); err != nil {
+				t.Fatal(err)
+			}
+			got, _ := cache.FindWave(cache.UserDir(), 1, w.Path)
+			live := pid == os.Getpid()
+			if live && (len(calls) != 0 || out.String() != "Wave 1 is finished. End your turn: your pane closes and the Main agent gets the Handoff.\n") ||
+				!live && (len(calls) != 3 || !strings.Contains(calls[2], "herdr pane close w3:p1")) {
+				t.Errorf("herdr calls %q, printed %q", calls, out.String())
+			}
+			if !got.Finished || got.HandedOff == live {
+				t.Errorf("record %+v", got)
+			}
+		})
+	}
+}
+
+func TestFinishText(t *testing.T) {
+	w := cache.Wave{Number: 2, Branch: "wave-2", Path: "/wt/wave-2", Base: "main", Coordinator: "w3:p1",
+		Members: []string{"f5-bar", "c4-foo", "m12-x"}, Dropped: []string{"c4-foo", "m12-x"}, Reasons: map[string]string{"c4-foo": "API conflicts with f5-bar"}}
+	got := finishText(w, false)
+	if want := "Wave 2 is finished: archived on wave-2: f5-bar; dropped: c4-foo (API conflicts with f5-bar), m12-x. 1. Review branch wave-2 in its worktree /wt/wave-2." +
+		" 2. Merge it into main. 3. Remove the worktree with git worktree remove /wt/wave-2, never with --force, and keep the branch." +
+		" 4. If the merge or the removal does not go through cleanly, stop and tell the user."; got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+	if got := finishText(w, true); !strings.Contains(got, " 3. Close the coordinator's pane with herdr pane close w3:p1. 4. Remove the worktree") {
+		t.Errorf("fallback lacks the close step before the removal:\n%s", got)
+	}
+}
+
+func TestCoordinatorFinish(t *testing.T) {
+	w, _ := waveFixture(t)
+	finish := coordinatorFinish(cache.UserDir(), 1, w.Project)
+	if text, ok := finish(); ok || text != "" {
+		t.Errorf("active wave: got %q, %v", text, ok)
+	}
+	w.Finished = true
+	if err := cache.WriteWave(cache.UserDir(), w); err != nil {
+		t.Fatal(err)
+	}
+	if text, ok := finish(); !ok || !strings.HasPrefix(text, "Wave 1 is finished:") || strings.Contains(text, "pane close") {
+		t.Errorf("finished wave: got %q, %v", text, ok)
+	}
+	if got, _ := cache.FindWave(cache.UserDir(), 1, w.Project); !got.HandedOff {
+		t.Error("the Handoff must be recorded before it is sent")
+	}
+	if text, ok := finish(); !ok || text != "" {
+		t.Errorf("handed off already: got %q, %v", text, ok)
+	}
+	cache.RemoveWave(cache.UserDir(), w)
+	if text, ok := finish(); !ok || text != "" {
+		t.Errorf("record lost: got %q, %v", text, ok)
 	}
 }
 
@@ -398,19 +469,51 @@ func TestWaveFinishMissingMember(t *testing.T) { // never on the wave branch: no
 	}
 }
 
-func TestWaveLaunchNotifiesOnFailure(t *testing.T) {
+func TestBoardWaveFails(t *testing.T) { // before the Board closes: logged for the failure box, nothing spawned
 	user, proj := userDir(t), t.TempDir()
-	t.Setenv("HERDR_PLUGIN_CONFIG_DIR", t.TempDir())
-	t.Setenv("KANBAN_PROJECT", proj)
-	broken := func(string) work.Source {
-		return openspec.New(func(string) herdr.Runner {
-			return func(...string) ([]byte, error) { return nil, errors.New("openspec: not found") }
-		})
-	}
-	var calls []string
-	err := waveLaunch([]string{"f5-bar", "c4-foo"}, recorder(&calls, true), broken, noGitFor)
-	if err == nil || len(calls) != 1 || calls[0] != "notification show spec-kanban: wave failed --body "+err.Error()+"\n\nDetails: kanban failures" {
-		t.Errorf("got %v, calls %q", err, calls)
+	broken := openspec.New(func(string) herdr.Runner {
+		return func(...string) ([]byte, error) { return nil, errors.New("openspec: not found") }
+	})
+	spawned := stubSpawn(t)
+	err := boardWave(config.Default(), broken, proj).Start([]string{"f5-bar", "c4-foo"})
+	if err == nil || len(*spawned) != 0 {
+		t.Errorf("got %v, spawned %q", err, *spawned)
 	}
 	recorded(t, user, proj, "f5-bar c4-foo", "wave", err)
+	if opened, err := cache.ReadOpened(user, proj); err != nil || time.Since(opened) > time.Minute {
+		t.Errorf("the opening must be recorded so the failure is not shown again: %v %v", opened, err)
+	}
+}
+
+func TestWaveLaunchNotifiesOnFailure(t *testing.T) {
+	w, sourceFor := waveFixture(t)
+	user := cache.UserDir()
+	t.Setenv("KANBAN_PROJECT", w.Project)
+	t.Run("unknown wave", func(t *testing.T) {
+		var calls []string
+		err := waveLaunch(2, "w3:t1", recorder(&calls, true), sourceFor)
+		if err == nil || len(calls) != 1 || calls[0] != "notification show spec-kanban: wave failed --body unknown wave 2\n\nDetails: kanban failures" {
+			t.Errorf("got %v, calls %q", err, calls)
+		}
+	})
+	t.Run("coordinator fails: watcher recorded first, record forgotten", func(t *testing.T) {
+		_ = os.Remove(filepath.Join(user, "failures.log"))
+		watcher := 0
+		run := func(args ...string) ([]byte, error) {
+			if args[0] == "agent" && args[1] == "start" {
+				got, _ := cache.FindWave(user, 1, w.Project)
+				watcher = got.Watcher
+				return nil, errors.New("timeout")
+			}
+			return nil, nil
+		}
+		err := waveLaunch(1, "w3:t1", run, sourceFor)
+		if err == nil || watcher != os.Getpid() {
+			t.Errorf("got %v, watcher %d", err, watcher)
+		}
+		if _, ok := cache.FindWave(user, 1, w.Project); ok {
+			t.Error("the record must be forgotten")
+		}
+		recorded(t, user, w.Project, "f5-bar c4-foo", "wave", err)
+	})
 }

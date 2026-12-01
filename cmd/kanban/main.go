@@ -82,8 +82,9 @@ Usage:
                     Ask the Main agent for a human's help with wave N
   kanban wave finish <N>
                     Hand wave N to the Main agent once every member is archived on wave-<N> or dropped
-  kanban wave-launch <change>...
-                    Start a wave of the Changes with its coordinator (internal, spawned by the Board)
+  kanban wave-launch <N> <tab>
+                    Launch the coordinator of wave N, prepared by the Board, in tab and watch it until
+                    its Handoff (internal, spawned by the Board)
   kanban wave-member <project> <N> <change> <pane> <kind> <prompt>
                     Start the agent of a member in pane without focus and watch it (internal, spawned
                     by kanban wave start)
@@ -313,8 +314,12 @@ func showBoard(proj string) error {
 		}
 		return spawn("resume", change, pane, tab)
 	}
-	_, err := tea.NewProgram(board.New(proj, func(it work.Item) work.Docs { return src.Docs(proj, it) }, loader(dir, proj, src, git), time.Now, cache.Read(dir, proj), lookup(proj, dir, cache.UserDir(), herdr.Exec, git), startOne,
-		resumable, resume, act, lacking(src), cfg.Hide, notice, versionString(), boardWave(cfg, src, proj)).WithConfig(boardConfig(cfgDir, &cfg, src, proj)), tea.WithAltScreen(), tea.WithMouseCellMotion()).Run()
+	// a failure the Board shows in its box is logged, like one after it closed
+	logStart := func(change string, text *string) error { return shown("start", proj, change, startOne(change, text)) }
+	logResume := func(change string) error { return shown("resume", proj, change, resume(change)) }
+	logAct := func(change string, a work.Action) error { return shown("run", proj, change, act(change, a)) }
+	_, err := tea.NewProgram(board.New(proj, func(it work.Item) work.Docs { return src.Docs(proj, it) }, loader(dir, proj, src, git), time.Now, cache.Read(dir, proj), lookup(proj, dir, cache.UserDir(), herdr.Exec, git), logStart,
+		resumable, logResume, logAct, lacking(src), cfg.Hide, notice, versionString(), boardWave(cfg, src, proj)).WithConfig(boardConfig(cfgDir, &cfg, src, proj)), tea.WithAltScreen(), tea.WithMouseCellMotion()).Run()
 	return err
 }
 
@@ -477,11 +482,29 @@ func childEnv(env []string) []string {
 	})
 }
 
-// fail reports that step of change of proj failed with err: it appends a record to the failure log,
-// ignoring a write error, and shows a herdr notification, since nobody reads a detached command's stderr.
+// fail reports that step of change of proj failed with err: it logs it and shows a herdr
+// notification, since nobody reads a detached command's stderr.
 func fail(run herdr.Runner, step, proj, change string, err error) {
-	_ = cache.AppendFailure(cache.UserDir(), cache.Failure{Time: time.Now(), Project: proj, Change: change, Step: step, Error: err.Error()})
+	logFailure(step, proj, change, err)
 	run("notification", "show", "spec-kanban: "+step+" failed", "--body", err.Error()+"\n\nDetails: kanban failures")
+}
+
+// logFailure appends a record that step of change of proj failed with err to the failure log,
+// ignoring a write error.
+func logFailure(step, proj, change string, err error) {
+	_ = cache.AppendFailure(cache.UserDir(), cache.Failure{Time: time.Now(), Project: proj, Change: change, Step: step, Error: err.Error()})
+}
+
+// shown returns err of step of change of proj, which the Board shows in its failure box unless it
+// is a notice: such a failure is logged and the Board's opening recorded, so the next opening does
+// not show it again.
+func shown(step, proj, change string, err error) error {
+	var n board.Notice
+	if err != nil && !(errors.As(err, &n) && n.Notice()) {
+		logFailure(step, proj, change, err)
+		_ = cache.WriteOpened(cache.UserDir(), proj, time.Now())
+	}
+	return err
 }
 
 // launch prepares the agent's first reports, runs start.Launch and reports a failure with fail. A

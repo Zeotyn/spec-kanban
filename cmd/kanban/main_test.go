@@ -1284,3 +1284,30 @@ func TestBoardConfigSave(t *testing.T) {
 		t.Errorf("the next Start must use the Project's base, cfg %+v", cfg)
 	}
 }
+
+func TestShown(t *testing.T) {
+	user, proj := userDir(t), t.TempDir()
+	busy := fmt.Errorf("v: %w", notice{errors.New("m1-board-view is working: wait until it is idle")})
+	if err := shown("run", proj, "m1-board-view", busy); err != busy || len(cache.ReadFailures(user)) != 0 {
+		t.Errorf("a notice must not be logged: %v, %+v", err, cache.ReadFailures(user))
+	}
+	if _, err := cache.ReadOpened(user, proj); err == nil {
+		t.Error("a notice must not record the opening")
+	}
+	if shown("start", proj, "m1-board-view", nil) != nil || len(cache.ReadFailures(user)) != 0 {
+		t.Error("no error: nothing logged")
+	}
+	boom := errors.New("worktree create: path exists")
+	if err := shown("start", proj, "m1-board-view", boom); err != boom {
+		t.Errorf("got %v", err)
+	}
+	recorded(t, user, proj, "m1-board-view", "start", boom)
+	if opened, err := cache.ReadOpened(user, proj); err != nil || opened.Before(cache.ReadFailures(user)[0].Time) {
+		t.Errorf("the opening must be recorded after the failure: %v %v", opened, err)
+	}
+}
+
+// notice is a Board notice, as start's busy agent error is.
+type notice struct{ error }
+
+func (notice) Notice() bool { return true }

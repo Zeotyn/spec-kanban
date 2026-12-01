@@ -4,6 +4,7 @@ import (
 	"errors"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,15 +16,18 @@ func TestCoordinatorPrompt(t *testing.T) {
 	for _, want := range []string{
 		"wave 1", "branch wave-1", "worktree /wt/wave-1", "base main",
 		"f5-bar (/wt/wave-1/openspec/changes/f5-bar/proposal.md)", "c4-foo (/wt/wave-1/openspec/changes/c4-foo/proposal.md)",
-		"/opt/kanban/bin/kanban wave start 1 <change>", "/opt/kanban/bin/kanban wave drop 1 <change>",
+		"/opt/kanban/bin/kanban wave start 1 <change>", `/opt/kanban/bin/kanban wave drop 1 <change> "<why>"`,
 		`/opt/kanban/bin/kanban wave escalate 1 "<what you need>"`, "/opt/kanban/bin/kanban wave finish 1",
 		"merged into wave-1", "right away", "resolve every conflict yourself", "run the Project's tests", "/opsx:archive <change>",
-		"never with --force", "keep its branch", "Drop a member", "final report", "only when you cannot decide",
-		"archived on wave-1 or dropped",
+		"never with --force", "keep its branch", "3. Drop a member you cannot make work, giving the reason with the drop command", "only when you cannot decide",
+		"archived on wave-1 or dropped, then end your turn; your pane closes after that",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("prompt lacks %q:\n%s", want, got)
 		}
+	}
+	if strings.Contains(got, "final report") {
+		t.Errorf("prompt asks for a report nobody reads once the pane closes:\n%s", got)
 	}
 	if strings.Contains(got, "\n") {
 		t.Errorf("prompt spans lines:\n%s", got)
@@ -44,60 +48,65 @@ func TestWave(t *testing.T) {
 	t.Run("started", func(t *testing.T) {
 		h := &fakeHerdr{t: t, out: map[string]string{"worktree create": "worktree-create.json"}}
 		var recorded string
-		forgot := false
-		err := Wave(proj, 1, members, items, "", false, "claude", "/opt/kanban", h.run, src, gitWith(committed, proj, "main").run,
+		pane, tab, got, err := PrepareWave(proj, 1, members, items, "", false, h.run, src, gitWith(committed, proj, "main").run,
 			func(pane, path, base string) error {
 				recorded = pane + " " + path + " " + base + " after " + h.calls[len(h.calls)-1]
 				return nil
-			}, func() { forgot = true })
-		if err != nil {
+			})
+		if err != nil || pane != "w3:p1" || tab != "w3:t1" || got != path {
+			t.Fatalf("got %q %q %q %v", pane, tab, got, err)
+		}
+		if want := []string{create}; !reflect.DeepEqual(h.calls, want) {
+			t.Errorf("prepared with herdr calls %q, want %q", h.calls, want)
+		}
+		if want := "w3:p1 " + path + " main after " + create; recorded != want {
+			t.Errorf("recorded %q, want %q: before the coordinator can run kanban wave", recorded, want)
+		}
+		h.calls = nil
+		if err := LaunchWave(1, path, "main", members, "claude", "/opt/kanban", pane, tab, h.run, src, func() { t.Error("forgot") }); err != nil {
 			t.Fatal(err)
 		}
-		want := []string{create, `pane run w3:p1  echo kanban-rea""dy-n`, "pane wait-output w3:p1 --match kanban-ready-n --timeout 2000",
+		want := []string{`pane run w3:p1  echo kanban-rea""dy-n`, "pane wait-output w3:p1 --match kanban-ready-n --timeout 2000",
 			coord, "agent prompt wave-1 " + text, "agent get wave-1", "pane read w3:p1 --source visible --format ansi", "tab focus w3:t1"}
 		if !reflect.DeepEqual(h.calls, want) {
 			t.Errorf("herdr calls\n got %q\nwant %q", h.calls, want)
 		}
-		if want := "w3:p1 " + path + " main after " + create; recorded != want || forgot {
-			t.Errorf("recorded %q (forgot %v), want %q: before the coordinator can run kanban wave", recorded, forgot, want)
-		}
 	})
 	t.Run("member not in Ready", func(t *testing.T) {
 		h := &fakeHerdr{t: t}
-		err := Wave(proj, 1, []string{"f5-bar", "m9-x"}, items, "", false, "claude", "/opt/kanban", h.run, src, gitWith(committed, proj, "main").run,
-			func(string, string, string) error { t.Error("recorded"); return nil }, func() {})
+		_, _, _, err := PrepareWave(proj, 1, []string{"f5-bar", "m9-x"}, items, "", false, h.run, src, gitWith(committed, proj, "main").run,
+			func(string, string, string) error { t.Error("recorded"); return nil })
 		if err == nil || err.Error() != "m9-x is not in Ready" || len(h.calls) != 0 {
 			t.Errorf("got %v, calls %q", err, h.calls)
 		}
 	})
 	t.Run("member not open", func(t *testing.T) {
-		err := Wave(proj, 1, []string{"f5-bar", "gone"}, items, "", false, "claude", "/opt/kanban", (&fakeHerdr{t: t}).run, src, gitWith(committed, proj, "main").run,
-			func(string, string, string) error { return nil }, func() {})
+		_, _, _, err := PrepareWave(proj, 1, []string{"f5-bar", "gone"}, items, "", false, (&fakeHerdr{t: t}).run, src, gitWith(committed, proj, "main").run,
+			func(string, string, string) error { return nil })
 		if err == nil || err.Error() != `"gone" is not an open change of `+filepath.Base(proj) {
 			t.Errorf("got %v", err)
 		}
 	})
 	t.Run("worktree fails", func(t *testing.T) {
 		h := &fakeHerdr{t: t, fail: map[string]error{"worktree create": errors.New("branch exists")}}
-		err := Wave(proj, 1, members, items, "", false, "claude", "/opt/kanban", h.run, src, gitWith(committed, proj, "main").run,
-			func(string, string, string) error { t.Error("recorded"); return nil }, func() {})
+		_, _, _, err := PrepareWave(proj, 1, members, items, "", false, h.run, src, gitWith(committed, proj, "main").run,
+			func(string, string, string) error { t.Error("recorded"); return nil })
 		if err == nil || err.Error() != "worktree create: branch exists" {
 			t.Errorf("got %v", err)
 		}
 	})
 	t.Run("coordinator fails: record forgotten", func(t *testing.T) {
-		h := &fakeHerdr{t: t, out: map[string]string{"worktree create": "worktree-create.json", "pane read": "pane-read.txt"}, fail: map[string]error{"agent start": errors.New("timeout")}}
+		h := &fakeHerdr{t: t, out: map[string]string{"pane read": "pane-read.txt"}, fail: map[string]error{"agent start": errors.New("timeout")}}
 		forgot := false
-		err := Wave(proj, 1, members, items, "", false, "claude", "/opt/kanban", h.run, src, gitWith(committed, proj, "main").run,
-			func(string, string, string) error { return nil }, func() { forgot = true })
-		if err == nil || !strings.Contains(err.Error(), `claude did not become ready in tab "wave-1"`) || !forgot {
-			t.Errorf("got %v, forgot %v", err, forgot)
+		err := LaunchWave(1, path, "main", members, "claude", "/opt/kanban", "w3:p1", "w3:t1", h.run, src, func() { forgot = true })
+		if err == nil || !strings.Contains(err.Error(), `claude did not become ready in tab "wave-1"`) || !forgot || slices.Contains(h.calls, "tab focus w3:t1") {
+			t.Errorf("got %v, forgot %v, calls %q", err, forgot, h.calls)
 		}
 	})
 	t.Run("member not on the base", func(t *testing.T) {
 		h := &fakeHerdr{t: t}
-		err := Wave(proj, 1, members, items, "", false, "claude", "/opt/kanban", h.run, src, gitWith(map[string]string{"cat-file -e main:openspec/changes/f5-bar": ""}, proj, "main").run,
-			func(string, string, string) error { t.Error("recorded"); return nil }, func() {})
+		_, _, _, err := PrepareWave(proj, 1, members, items, "", false, h.run, src, gitWith(map[string]string{"cat-file -e main:openspec/changes/f5-bar": ""}, proj, "main").run,
+			func(string, string, string) error { t.Error("recorded"); return nil })
 		if err == nil || err.Error() != `c4-foo is not on main: commit it there, set base, or set "commit": true` || len(h.calls) != 0 {
 			t.Errorf("got %v, calls %q", err, h.calls)
 		}
@@ -115,8 +124,8 @@ func TestWave(t *testing.T) {
 		}
 		g := gitWith(out, proj, "main")
 		h := &fakeHerdr{t: t, out: map[string]string{"worktree create": "worktree-create.json"}}
-		err := Wave(proj, 1, members, items, "", true, "claude", "/opt/kanban", h.run, src, g.run,
-			func(string, string, string) error { return nil }, func() {})
+		_, _, _, err := PrepareWave(proj, 1, members, items, "", true, h.run, src, g.run,
+			func(string, string, string) error { return nil })
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -138,8 +147,8 @@ func TestWave(t *testing.T) {
 		}
 		g := gitWith(out, proj, "main")
 		h := &fakeHerdr{t: t, out: map[string]string{"worktree create": "worktree-create.json"}}
-		if err := Wave(proj, 1, members, items, "", true, "claude", "/opt/kanban", h.run, src, g.run,
-			func(string, string, string) error { return nil }, func() {}); err != nil {
+		if _, _, _, err := PrepareWave(proj, 1, members, items, "", true, h.run, src, g.run,
+			func(string, string, string) error { return nil }); err != nil {
 			t.Fatal(err)
 		}
 		for _, c := range g.calls {
@@ -151,16 +160,16 @@ func TestWave(t *testing.T) {
 	t.Run("commit fails: no branch", func(t *testing.T) {
 		out := map[string]string{"branch --show-current": "main\n", "status --porcelain -- openspec/changes/f5-bar": "?? x\n", "add -- openspec/changes/f5-bar": ""}
 		h := &fakeHerdr{t: t}
-		err := Wave(proj, 1, members, items, "", true, "claude", "/opt/kanban", h.run, src, gitWith(out, proj, "main").run,
-			func(string, string, string) error { t.Error("recorded"); return nil }, func() {})
+		_, _, _, err := PrepareWave(proj, 1, members, items, "", true, h.run, src, gitWith(out, proj, "main").run,
+			func(string, string, string) error { t.Error("recorded"); return nil })
 		if err == nil || err.Error() != "exit status 1" || len(h.calls) != 0 {
 			t.Errorf("got %v, calls %q", err, h.calls)
 		}
 	})
 	t.Run("record fails", func(t *testing.T) {
 		h := &fakeHerdr{t: t, out: map[string]string{"worktree create": "worktree-create.json"}}
-		err := Wave(proj, 1, members, items, "", false, "claude", "/opt/kanban", h.run, src, gitWith(committed, proj, "main").run,
-			func(string, string, string) error { return errors.New("disk full") }, func() {})
+		_, _, _, err := PrepareWave(proj, 1, members, items, "", false, h.run, src, gitWith(committed, proj, "main").run,
+			func(string, string, string) error { return errors.New("disk full") })
 		if err == nil || err.Error() != "record wave 1: disk full" || len(h.calls) != 1 {
 			t.Errorf("got %v, calls %q", err, h.calls)
 		}
