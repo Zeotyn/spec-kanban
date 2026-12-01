@@ -1,9 +1,9 @@
 ## 1. Wave record and drop reasons
 
-- [ ] 1.1 Test first: `cache.Wave` round-trips `Reasons`, `HandedOff` and `Watcher`, and an old record without them decodes to zero values
-- [ ] 1.2 Add the three fields to `cache.Wave` with `omitempty`
-- [ ] 1.3 Test first: `wave drop 1 c4-foo "API conflicts"` records the reason; a second drop without a reason keeps it; a drop with a new reason replaces it; output stays `dropped c4-foo`
-- [ ] 1.4 Implement the reason in `wave` (`cmd/kanban/wave.go`) and update the usage text
+- [x] 1.1 Test first: `cache.Wave` round-trips `Reasons`, `HandedOff` and `Watcher`, and an old record without them decodes to zero values
+- [x] 1.2 Add the three fields to `cache.Wave` with `omitempty`
+- [x] 1.3 Test first: `wave drop 1 c4-foo "API conflicts"` records the reason; a second drop without a reason keeps it; a drop with a new reason replaces it; output stays `dropped c4-foo`
+- [x] 1.4 Implement the reason in `wave` (`cmd/kanban/wave.go`) and update the usage text
 
 ## 2. Coordinator prompt and finish text
 

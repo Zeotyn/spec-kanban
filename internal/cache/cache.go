@@ -332,17 +332,20 @@ func ReadStages(dir, project string) map[string]work.Stage {
 // Wave is the record of a wave: a group of a Project's Changes merged on branch wave-<Number> by a
 // coordinator agent, see the waves spec.
 type Wave struct {
-	Project     string   `json:"project"`
-	Number      int      `json:"number"`
-	Branch      string   `json:"branch"`
-	Path        string   `json:"path"` // the wave's worktree
-	Base        string   `json:"base"`
-	Coordinator string   `json:"coordinator"` // the coordinator's pane
-	Main        string   `json:"main"`        // the pane the Board was opened from, "" when unknown
-	State       string   `json:"state"`       // the plugin's state dir, where members' sessions are recorded
-	Members     []string `json:"members"`
-	Dropped     []string `json:"dropped,omitempty"`
-	Finished    bool     `json:"finished,omitempty"`
+	Project     string            `json:"project"`
+	Number      int               `json:"number"`
+	Branch      string            `json:"branch"`
+	Path        string            `json:"path"` // the wave's worktree
+	Base        string            `json:"base"`
+	Coordinator string            `json:"coordinator"` // the coordinator's pane
+	Main        string            `json:"main"`        // the pane the Board was opened from, "" when unknown
+	State       string            `json:"state"`       // the plugin's state dir, where members' sessions are recorded
+	Members     []string          `json:"members"`
+	Dropped     []string          `json:"dropped,omitempty"`
+	Reasons     map[string]string `json:"reasons,omitempty"` // a dropped member → why
+	Finished    bool              `json:"finished,omitempty"`
+	HandedOff   bool              `json:"handedOff,omitempty"` // the finish prompt went out, or is on its way
+	Watcher     int               `json:"watcher,omitempty"`   // pid of the coordinator's watcher, 0 for none
 }
 
 // waves is where the wave records of project live, one file per wave, so concurrent subcommands

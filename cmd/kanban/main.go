@@ -76,8 +76,8 @@ Usage:
   kanban wave start <N> <change>
                     Start <change> as a member of wave N, branched off wave-<N> and handing off to the
                     coordinator (run by the wave's coordinator, like the other wave commands)
-  kanban wave drop <N> <change>
-                    Take <change> out of wave N; its agent, worktree and branch stay
+  kanban wave drop <N> <change> ["<why>"]
+                    Take <change> out of wave N for the reason why; its agent, worktree and branch stay
   kanban wave escalate <N> <reason>
                     Ask the Main agent for a human's help with wave N
   kanban wave finish <N>

@@ -133,6 +133,22 @@ func TestWaveDrop(t *testing.T) {
 	if got, _ := cache.FindWave(cache.UserDir(), 1, w.Path); len(got.Dropped) != 1 {
 		t.Errorf("dropping twice records it once, got %q", got.Dropped)
 	}
+	for _, step := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"drop", "1", "c4-foo", "API", "conflicts "}, "API conflicts"},
+		{[]string{"drop", "1", "c4-foo"}, "API conflicts"}, // no new reason keeps it
+		{[]string{"drop", "1", "c4-foo", "tests fail"}, "tests fail"},
+	} {
+		out.Reset()
+		if err := wave(step.args, w.Project, &out, recorder(&calls, true), sourceFor, noGitFor); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := cache.FindWave(cache.UserDir(), 1, w.Path); got.Reasons["c4-foo"] != step.want || out.String() != "dropped c4-foo\n" {
+			t.Errorf("%q: reason %q, printed %q, want %q", step.args, got.Reasons["c4-foo"], out.String(), step.want)
+		}
+	}
 }
 
 func TestWaveEscalate(t *testing.T) {

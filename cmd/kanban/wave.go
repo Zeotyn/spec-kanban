@@ -71,7 +71,7 @@ func wave(args []string, cwd string, stdout io.Writer, run herdr.Runner, sourceF
 		return fmt.Errorf("wave %d is finished", n)
 	}
 	member := func() (string, error) {
-		if len(rest) != 1 {
+		if len(rest) != 1 && (cmd != "drop" || len(rest) == 0) {
 			return "", fmt.Errorf("wave %s needs a wave number and a change name", cmd)
 		}
 		if !slices.Contains(w.Members, rest[0]) {
@@ -94,8 +94,17 @@ func wave(args []string, cwd string, stdout io.Writer, run herdr.Runner, sourceF
 		if err != nil {
 			return err
 		}
-		if !slices.Contains(w.Dropped, change) {
+		why, dropped := strings.TrimSpace(strings.Join(rest[1:], " ")), slices.Contains(w.Dropped, change)
+		if !dropped {
 			w.Dropped = append(w.Dropped, change)
+		}
+		if why != "" { // dropping again without a reason keeps the old one
+			if w.Reasons == nil {
+				w.Reasons = map[string]string{}
+			}
+			w.Reasons[change] = why
+		}
+		if !dropped || why != "" {
 			if err := cache.WriteWave(user, w); err != nil {
 				return err
 			}
