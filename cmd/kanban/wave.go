@@ -28,7 +28,7 @@ func waveLaunch(changes []string, run herdr.Runner, sourceFor func(string) work.
 }
 
 func launchWave(proj, mainPane string, changes []string, run herdr.Runner, sourceFor func(string) work.Source, git func(string) herdr.Runner) error {
-	cfg, _ := config.Load(config.Dir(run)) // a broken config was already shown by the Board
+	cfg, _ := config.LoadFor(config.Dir(run), proj) // a broken config was already shown by the Board
 	src, g, user := sourceFor(proj), git(proj), cache.UserDir()
 	items, err := loader(cache.Dir(), proj, src, g)() // fresh: a Card may have left Ready since it was marked
 	if err != nil {
@@ -167,7 +167,7 @@ func tell(run herdr.Runner, main, text, title, after string, stdout io.Writer) {
 // branched off the wave, without focus, with the coordinator as its Main pane and a prompt that
 // forbids archiving. The agent is launched and watched detached, so the coordinator goes on.
 func startMember(w cache.Wave, change string, stdout io.Writer, run herdr.Runner, src work.Source, git herdr.Runner) error {
-	cfg, warn := config.Load(config.Dir(run))
+	cfg, warn := config.LoadFor(config.Dir(run), w.Project)
 	if warn != nil {
 		fmt.Fprintln(os.Stderr, "kanban:", warn)
 	}
@@ -212,8 +212,7 @@ func waveMember(proj string, n int, change, pane, kind, prompt string, run herdr
 
 // waveMain runs the wave commands of main with args.
 func waveMain(cmd string, args []string) error {
-	cfg, _ := config.Load(config.Dir(herdr.Exec)) // only the Source preference matters here
-	_, sourceFor := sources(cfg)
+	_, sourceFor := layered(config.Dir(herdr.Exec))
 	cwd, err := os.Getwd()
 	if err != nil {
 		return err

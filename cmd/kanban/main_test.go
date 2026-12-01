@@ -1,7 +1,10 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -549,6 +552,63 @@ func TestStartChangeKeepsPromptOverInstructions(t *testing.T) {
 	}
 	if !slices.Contains(calls, "agent prompt f-001-a go 001-a") {
 		t.Errorf("herdr calls %q lack the configured prompt without the escalation sentence", calls)
+	}
+}
+
+func TestStartChangeUsesProjectConfig(t *testing.T) {
+	cfgDir, wt := t.TempDir(), t.TempDir()
+	proj, err := filepath.EvalSymlinks(t.TempDir()) // the path project.Find returns from the cwd
+	if err != nil {
+		t.Fatal(err)
+	}
+	mkdirs(t, proj, ".specify", "specs/001-a")
+	if err := os.WriteFile(filepath.Join(proj, "specs/001-a/spec.md"), []byte("# A\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"init", "-q", "-b", "develop"}, {"add", "."}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "plan"}, {"switch", "-qc", "feature"}} {
+		if out, err := gitCLI(proj)(args...); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	sum := sha256.Sum256([]byte(proj))
+	files := map[string]string{
+		"config.json": `{"instructions": "with ponytail", "worktree": false}`,
+		filepath.Join("projects", hex.EncodeToString(sum[:])[:16]+".json"): fmt.Sprintf(`{"project": %q, "base": "develop", "instructions": "with TDD", "worktree": true}`, proj),
+	}
+	for name, content := range files {
+		mkdirs(t, cfgDir, filepath.Dir(name))
+		if err := os.WriteFile(filepath.Join(cfgDir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("HERDR_PLUGIN_CONFIG_DIR", cfgDir)
+	t.Setenv("HERDR_PANE_ID", "")
+	t.Chdir(proj)
+	var calls []string
+	run := func(args ...string) ([]byte, error) {
+		calls = append(calls, strings.Join(args, " "))
+		switch args[0] + " " + args[1] {
+		case "agent get":
+			return nil, errors.New("agent_not_found")
+		case "worktree create":
+			return fmt.Appendf(nil, `{"result":{"worktree":{"path":%q},"root_pane":{"pane_id":"w1:p1","tab_id":"w1:t1"}}}`, wt), nil
+		}
+		return nil, nil
+	}
+	var stderr strings.Builder
+	if err := startChange("001-a", &stderr, run); err != nil {
+		t.Fatal(err)
+	}
+	if stderr.Len() > 0 {
+		t.Errorf("unexpected warning %q", stderr.String())
+	}
+	if !slices.ContainsFunc(calls, func(c string) bool {
+		return strings.HasPrefix(c, "worktree create") && strings.Contains(c, "--base develop")
+	}) {
+		t.Errorf("herdr calls %q lack a worktree from the Project's base develop", calls)
+	}
+	if !slices.ContainsFunc(calls, func(c string) bool { return strings.HasPrefix(c, "agent prompt") && strings.HasSuffix(c, " with TDD") }) {
+		t.Errorf("herdr calls %q lack the Project's instructions", calls)
 	}
 }
 

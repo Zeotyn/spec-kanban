@@ -1,6 +1,8 @@
 package config
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -59,6 +61,7 @@ func TestParse(t *testing.T) {
 		{"wave size not an integer", `{"wave": {"size": 2.5}}`, def, "size"},
 		{"wave size as a string", `{"wave": {"size": "3"}}`, def, "size"},
 		{"wave unknown key", `{"wave": {"sise": 3}}`, def, `"sise"`},
+		{"project only in a Project config", `{"project": "/work/shop"}`, def, "project"},
 		{"prompt and instructions: prompt kept", `{"prompt": "/opsx:apply {change} quickly", "instructions": "with ponytail", "hide": ["Archived"]}`,
 			Config{Prompt: "/opsx:apply {change} quickly", Hide: [5]bool{work.Archived: true}, Worktree: true}, "instructions is ignored because prompt is set"},
 	}
@@ -137,6 +140,79 @@ func TestLoad(t *testing.T) {
 		}
 		cfg, warn := Load(dir)
 		if !reflect.DeepEqual(cfg, Default()) || warn == nil || !strings.Contains(warn.Error(), filepath.Join(dir, "config.json")) {
+			t.Errorf("got %+v, %v", cfg, warn)
+		}
+	})
+}
+
+func TestLoadFor(t *testing.T) {
+	const proj = "/work/shop"
+	sum := sha256.Sum256([]byte(proj))
+	projectFile := filepath.Join("projects", hex.EncodeToString(sum[:])[:16]+".json")
+	tests := []struct {
+		name, global, project string // "" for no file
+		want                  Config
+		warns                 []string // substrings of the warning; none for no warning
+	}{
+		{"no Project config", `{"commit": true}`, "", Config{Worktree: true, Commit: true}, nil},
+		{"base for one Project", `{"commit": true}`, `{"project": "/work/shop", "base": "develop"}`, Config{Worktree: true, Commit: true, Base: "develop"}, nil},
+		{"trailing slash in project", `{}`, `{"project": "/work/shop/", "base": "develop"}`, Config{Worktree: true, Base: "develop"}, nil},
+		{"Project overrides one key", `{"instructions": "with TDD", "hide": ["archived"]}`, `{"project": "/work/shop", "hide": []}`,
+			Config{Worktree: true, Instructions: "with TDD"}, nil},
+		{"worktree back on", `{"worktree": false}`, `{"project": "/work/shop", "worktree": true}`, Config{Worktree: true}, nil},
+		{"wave size alone", `{"wave": {"size": 4}, "base": "main"}`, `{"project": "/work/shop", "wave": {"size": 2}}`, Config{Worktree: true, Base: "main", WaveSize: 2}, nil},
+		{"empty wave keeps the global size", `{"wave": {"size": 4}}`, `{"project": "/work/shop", "wave": {}}`, Config{Worktree: true, WaveSize: 4}, nil},
+		{"prompt from the Project, instructions from global", `{"instructions": "with TDD"}`, `{"project": "/work/shop", "prompt": "/opsx:apply {change} fast"}`,
+			Config{Worktree: true, Prompt: "/opsx:apply {change} fast"}, []string{projectFile, "instructions is ignored because prompt is set"}},
+		{"prompt and instructions both global", `{"prompt": "go {change}", "instructions": "x"}`, `{"project": "/work/shop", "base": "dev"}`,
+			Config{Worktree: true, Prompt: "go {change}", Base: "dev"}, []string{"config.json: instructions is ignored"}},
+		{"Project clears global instructions: nothing ignored", `{"prompt": "go {change}", "instructions": "x"}`, `{"project": "/work/shop", "instructions": ""}`,
+			Config{Worktree: true, Prompt: "go {change}"}, nil},
+		{"broken global, Project prompt and instructions: both warned", `{"promt": "x"}`, `{"project": "/work/shop", "prompt": "go {change}", "instructions": "y"}`,
+			Config{Worktree: true, Prompt: "go {change}"}, []string{"promt", projectFile + ": instructions is ignored"}},
+		{"other Project with a broken rule: missing, no warning", `{"commit": true}`, `{"project": "/work/shop2", "prompt": "go"}`, Config{Worktree: true, Commit: true}, nil},
+		{"other Project: missing", `{"commit": true}`, `{"project": "/work/shop2", "base": "develop"}`, Config{Worktree: true, Commit: true}, nil},
+		{"missing project key", `{"commit": true}`, `{"base": "develop"}`, Config{Worktree: true, Commit: true}, []string{projectFile, "project"}},
+		{"project not a string", `{"commit": true}`, `{"project": 1, "base": "develop"}`, Config{Worktree: true, Commit: true}, []string{projectFile, "project"}},
+		{"typo in a Project config", `{"commit": true}`, `{"project": "/work/shop", "bse": "develop"}`, Config{Worktree: true, Commit: true}, []string{projectFile, `"bse"`}},
+		{"rule broken in a Project config", `{"commit": true}`, `{"project": "/work/shop", "base": "develop", "prompt": "go"}`, Config{Worktree: true, Commit: true}, []string{projectFile, "{change}"}},
+		{"invalid JSON in a Project config", `{"commit": true}`, `{"project":`, Config{Worktree: true, Commit: true}, []string{projectFile}},
+		{"broken global, good Project config", `{"promt": "x"}`, `{"project": "/work/shop", "base": "develop"}`, Config{Worktree: true, Base: "develop"}, []string{"config.json", "promt"}},
+		{"both broken", `{`, `{"project":`, Default(), []string{"config.json", projectFile}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for path, content := range map[string]string{"config.json": tt.global, projectFile: tt.project} {
+				if content == "" {
+					continue
+				}
+				if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, path)), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, path), []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, warn := LoadFor(dir, proj)
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("got %+v, want %+v", got, tt.want)
+			}
+			if (warn != nil) != (len(tt.warns) > 0) {
+				t.Fatalf("warning %v, want one with %q", warn, tt.warns)
+			}
+			for _, w := range tt.warns {
+				if !strings.Contains(warn.Error(), w) {
+					t.Errorf("warning %q lacks %q", warn, w)
+				}
+			}
+			if warn != nil && strings.Contains(warn.Error(), "\n") {
+				t.Errorf("warning %q spans lines; the Board shows one", warn)
+			}
+		})
+	}
+	t.Run("no dir: defaults, no warning", func(t *testing.T) {
+		if cfg, warn := LoadFor("", proj); warn != nil || !reflect.DeepEqual(cfg, Default()) {
 			t.Errorf("got %+v, %v", cfg, warn)
 		}
 	})

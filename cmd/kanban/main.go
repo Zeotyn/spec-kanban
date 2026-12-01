@@ -134,8 +134,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "kanban: escalate needs a change name and a reason\n\n%s", usage)
 			os.Exit(2)
 		}
-		cfg, _ := config.Load(config.Dir(herdr.Exec)) // only the Source preference matters here
-		detect, sourceFor := sources(cfg)
+		detect, sourceFor := layered(config.Dir(herdr.Exec))
 		var cwd string
 		if cwd, err = os.Getwd(); err == nil {
 			err = escalate(os.Args[2], os.Args[3:], cwd, os.Stdout, herdr.Exec, detect, sourceFor, gitCLI)
@@ -145,8 +144,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "kanban: stage needs a change name and a stage\n\n%s", usage)
 			os.Exit(2)
 		}
-		cfg, _ := config.Load(config.Dir(herdr.Exec)) // only the Source preference matters here
-		detect, sourceFor := sources(cfg)
+		detect, sourceFor := layered(config.Dir(herdr.Exec))
 		var cwd string
 		if cwd, err = os.Getwd(); err == nil {
 			err = stage(os.Args[2], os.Args[3], cwd, detect, sourceFor, gitCLI)
@@ -173,8 +171,7 @@ func main() {
 		err = showBoard(os.Getenv("KANBAN_PROJECT"))
 	case "sync":
 		dir := cache.Dir()
-		cfg, _ := config.Load(config.Dir(herdr.Exec)) // the Board and kanban start show a broken config
-		detect, sourceFor := sources(cfg)
+		detect, sourceFor := layered(config.Dir(herdr.Exec))
 		err = refresh(dir, herdr.Exec, detect, sourceFor, gitCLI)
 	case "setup":
 		if len(os.Args) > 3 || len(os.Args) == 3 && os.Args[2] != "--wait" {
@@ -235,19 +232,20 @@ func open(contextJSON string, run herdr.Runner, detect func(dir string) bool) er
 
 // startChange starts change from a shell through run; a config warning goes to stderr and Start goes on.
 func startChange(change string, stderr io.Writer, run herdr.Runner) error {
-	cfg, warn := config.Load(config.Dir(run))
-	if warn != nil {
-		fmt.Fprintln(stderr, "kanban:", warn)
-	}
 	cwd, err := os.Getwd()
 	if err != nil {
 		return err
 	}
-	detect, sourceFor := sources(cfg)
+	detect, _ := sources(config.Default()) // detect does not depend on the config
 	proj := project.Find(cwd, detect)
+	cfg, warn := config.LoadFor(config.Dir(run), proj) // the global config alone without a Project
+	if warn != nil {
+		fmt.Fprintln(stderr, "kanban:", warn)
+	}
 	if proj == "" {
 		return fmt.Errorf("no OpenSpec or Spec Kit project at or above %s", cwd)
 	}
+	_, sourceFor := sources(cfg)
 	src := sourceFor(proj)
 	kind := start.Kind(cfg.Agent, os.Getenv("HERDR_PANE_ID"), run)
 	wt := start.Worktree{On: cfg.Worktree, Base: cfg.Base, Commit: cfg.Commit, Record: recordBase(proj)}
@@ -272,7 +270,7 @@ func handoffBase(proj, change, base, configured string) string {
 // The Source is chosen at opening.
 func showBoard(proj string) error {
 	dir, cfgDir := cache.Dir(), config.Dir(herdr.Exec)
-	cfg, warn := config.Load(cfgDir)
+	cfg, warn := config.LoadFor(cfgDir, proj)
 	notice := boardNotice(warn, cache.UserDir(), proj, time.Now())
 	_, sourceFor := sources(cfg)
 	src := sourceFor(proj)
@@ -320,14 +318,14 @@ func showBoard(proj string) error {
 	return err
 }
 
-// boardConfig is the Board's Config for proj with the config in dir: S's text and Reload go through
-// cfg, which the Board's other callbacks read too.
+// boardConfig is the Board's Config for proj with the configs in dir: S's text and Reload go through
+// cfg, which the Board's other callbacks read too. c opens the global config.json.
 func boardConfig(dir string, cfg *config.Config, src work.Source, proj string) board.Config {
 	return board.Config{
 		Text: func(change string) string { return startText(*cfg, change) },
 		Path: func() (string, error) { return config.File(dir) },
 		Reload: func() ([5]bool, board.Wave, string) {
-			c, warn := config.Load(dir)
+			c, warn := config.LoadFor(dir, proj)
 			*cfg = c
 			if warn != nil {
 				return c.Hide, boardWave(c, src, proj), warn.Error()
@@ -480,9 +478,11 @@ func watch(proj, change, mainPane, base string, resumed bool, run herdr.Runner) 
 	if proj == "" {
 		return
 	}
-	cfg, _ := config.Load(config.Dir(run)) // a broken config was already shown by the Board
-	detect, sourceFor := sources(cfg)
+	cfgDir := config.Dir(run)
+	cfg, _ := config.LoadFor(cfgDir, proj) // a broken config was already shown by the Board
+	_, sourceFor := sources(cfg)
 	src := sourceFor(proj)
+	detect, layeredFor := layered(cfgDir) // the sidebar pass after a marker syncs every Project
 	dir, git, loadGit := cache.Dir(), gitCLI(proj), gitCLI(proj)
 	if !cfg.Worktree { // the agent works in the Project: a leftover checkout of the Change must not supply its Progress
 		loadGit = func(...string) ([]byte, error) { return nil, errors.New("worktree off") }
@@ -495,7 +495,7 @@ func watch(proj, change, mainPane, base string, resumed bool, run herdr.Runner) 
 		Source:    src,
 		Record:    func(s herdr.Session) { _ = cache.WriteSession(dir, proj, change, s) }, // a lost record only stops resume from the Board
 		Escalated: func() bool { return cache.ReadMarks(user, proj)[change] == "escalation" },
-		Mark:      marker(proj, change, run, detect, sourceFor, gitCLI),
+		Mark:      marker(proj, change, run, detect, layeredFor, gitCLI),
 		Clear:     func() { cache.ClearMark(user, proj, change) },
 		HandedOff: func() { _ = cache.WriteStage(user, proj, change, "handoff") }, // a lost stage only hides the line
 	}, run, git)
@@ -754,6 +754,17 @@ func sources(cfg config.Config) (detect func(dir string) bool, sourceFor func(pr
 		return op
 	}
 	return detect, sourceFor
+}
+
+// layered is sources for callers that find their Project first: detect does not depend on the
+// config, and sourceFor picks each Project's Source with its settings layered from the configs in dir.
+func layered(dir string) (detect func(dir string) bool, sourceFor func(proj string) work.Source) {
+	detect, _ = sources(config.Default())
+	return detect, func(proj string) work.Source {
+		cfg, _ := config.LoadFor(dir, proj) // the Board and kanban start show a broken config
+		_, sourceFor := sources(cfg)
+		return sourceFor(proj)
+	}
 }
 
 // openspecCLI runs the openspec CLI inside proj.
