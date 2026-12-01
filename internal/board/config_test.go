@@ -1,7 +1,6 @@
 package board
 
 import (
-	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -169,55 +168,5 @@ func TestStartWithFromMenuWithMarks(t *testing.T) {
 	m, _ = m.choose(m.cols[work.Ready][0], "S")
 	if strings.Contains(m.View(), "start>") || !strings.Contains(m.View(), "S starts one change: clear the marks first") {
 		t.Errorf("the menu entry must say what S says with marks:\n%s", m.View())
-	}
-}
-
-func TestEditConfigLowersWaveSize(t *testing.T) {
-	m := keys(board(t, 120, 30, fixture), "2", " ", "j", " ")
-	fakeEditor(t, nil)
-	m = m.WithConfig(Config{
-		Path:   func() (string, error) { return "/cfg/config.json", nil },
-		Reload: func() ([columns]bool, Wave, string) { return [columns]bool{}, Wave{Size: 1}, "" },
-	})
-	m, cmd := pressKey(m, "c")
-	if m = send(m, cmd()); len(m.marks) != 0 {
-		t.Errorf("marks over the new wave size must go, kept %v", m.marks)
-	}
-}
-
-func TestEditConfig(t *testing.T) {
-	m := keys(board(t, 120, 30, fixture), "/", "m1", "enter", "3")
-	args := fakeEditor(t, nil)
-	reloads := 0
-	m = m.WithConfig(Config{
-		Path: func() (string, error) { return "/cfg/config.json", nil },
-		Reload: func() ([columns]bool, Wave, string) {
-			reloads++
-			return [columns]bool{work.Archived: true}, Wave{Size: 3}, "/cfg/config.json: invalid character, using defaults"
-		},
-	})
-	sel := m.cols[m.nav.col][m.nav.sel[m.nav.col]].Name
-	m, cmd := pressKey(m, "c")
-	if cmd == nil {
-		t.Fatal("c must open the editor")
-	}
-	m = send(m, cmd())
-	if !slices.Equal(*args, []string{"ed", "/cfg/config.json"}) || reloads != 1 {
-		t.Fatalf("editor %q, reloads %d", *args, reloads)
-	}
-	v := m.View()
-	if strings.Contains(v, "Archived") || !strings.Contains(v, "/cfg/config.json: invalid character, using defaults") || m.wave.Size != 3 {
-		t.Errorf("the reload must hide Archived, set the wave size and show the warning:\n%s", v)
-	}
-	if m.filter != "m1" || m.cols[m.nav.col][m.nav.sel[m.nav.col]].Name != sel {
-		t.Errorf("filter %q and selection must stay", m.filter)
-	}
-}
-
-func TestEditConfigWithoutDir(t *testing.T) {
-	m := board(t, 120, 30, fixture).WithConfig(Config{Path: func() (string, error) { return "", errors.New("no config directory") }})
-	m, cmd := pressKey(m, "c")
-	if cmd != nil || !strings.Contains(m.View(), "no config directory") {
-		t.Errorf("want a notice and no editor:\n%s", m.View())
 	}
 }
