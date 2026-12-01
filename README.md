@@ -194,6 +194,20 @@ The kind `s` starts is `agent` when set, else the agent running in the pane the 
 
 The file is read when the Board opens, when the editor `c` opened exits (hidden Phases, wave size and later Starts, Verifies and Archives use the new settings; `source`, and the `base` Spec Kit reads merged Features against, apply at the next opening), and when `kanban start` runs. If it is broken (invalid JSON, an unknown key, a value breaking the rules above), all settings fall back to their defaults: the Board shows the problem in its footer until the next key, and `kanban start` prints it to stderr.
 
+### Per-Project settings
+
+A Project can override any key in its own file, `projects/<id>.json` in the same config directory, where `<id>` is the first 16 hex digits of the SHA-256 of the Project's absolute path (`printf %s "$PWD" | shasum -a 256 | cut -c1-16` in the Project's root). The file holds the key `project`, the Project's absolute path, and any keys of `config.json`:
+
+```json
+{
+  "project": "/work/shop",
+  "base": "develop",
+  "hide": []
+}
+```
+
+Each key it sets wins over `config.json`, which wins over the default; keys it leaves out are inherited. `wave.size` counts as its own key, and a `prompt` from either file makes `instructions` from either file ignored. Nothing is ever written into the Project, so the file stays private to you and a cloned repository cannot change your settings. A file whose `project` is another path is ignored; after you move or rename a Project, its settings no longer apply until you rename the file and update `project`. A broken Project file (the problems above, or a missing `project`) is ignored with a warning naming it, and the global settings apply. `c` opens the global `config.json`; a Project file you edit by hand is read again after `c` too.
+
 ## Sidebar
 
 The plugin writes two lines into each workspace's Space rows in the sidebar, for the project its panes work in (the focused pane's project wins), and a third between them while the change has a [stage](#handoff):

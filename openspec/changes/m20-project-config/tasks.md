@@ -18,9 +18,9 @@
 
 ## 4. Docs
 
-- [ ] 4.1 README Settings: per-Project settings paragraph (location, `project` key, layering, moved-Project limit, nothing in the repository)
-- [ ] 4.2 CHANGELOG under Unreleased
+- [x] 4.1 README Settings: per-Project settings paragraph (location, `project` key, layering, moved-Project limit, nothing in the repository)
+- [x] 4.2 CHANGELOG under Unreleased
 
 ## 5. Check
 
-- [ ] 5.1 `go test -race ./...`, `go vet ./...`, `gofmt -l .` clean; `openspec validate --strict m20-project-config`
+- [x] 5.1 `go test -race ./...`, `go vet ./...`, `gofmt -l .` clean; `openspec validate --strict m20-project-config`
