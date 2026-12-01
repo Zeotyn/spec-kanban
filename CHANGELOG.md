@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Behaviour change:** the coordinator's tab of a wave no longer stays open. After `kanban wave finish` the coordinator ends its turn, its pane closes, and only then does the Main agent get the finish prompt, so the wave worktree is no longer removed under a running agent. When nothing watches the coordinator any more (after a herdr or machine restart), `wave finish` sends the prompt itself and asks the Main agent to close the coordinator's pane first.
+- `kanban wave drop <N> <change> "<why>"` records why a member was dropped; the finish prompt lists each dropped member with its reason. The coordinator prompt asks for the reason at the drop instead of in a final report.
+- Board: the wave question is a box over the Board listing the marked Changes and the base. A Start, resume, Verify, Archive or wave that fails while the Board is open shows in a box until the next key or click, and is recorded in `failures.log`; short notices like a busy agent stay in the footer.
+- A wave's checks, plan commits and worktree now run before the Board closes, so a Change that left Ready or a plan missing on the base shows in the failure box with the marks kept.
+
 ## 0.6.1 - 2026-12-01
 
 - Release pipeline: the install from a new release tries up to 5 times, 5 seconds apart, while GitHub does not serve the assets yet, so branch `release` moves after each release. A failed release job can be re-run: it keeps the existing release and continues with the install and the branch move.

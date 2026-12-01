@@ -40,6 +40,6 @@
 
 ## 7. Docs and checks
 
-- [ ] 7.1 README: the coordinator tab closes after `wave finish`; `wave drop` takes a reason; failures show in a box
-- [ ] 7.2 CHANGELOG under Unreleased, including the behaviour change that the coordinator tab no longer stays open
-- [ ] 7.3 `go test -race ./...`, `go vet ./...`, `gofmt -l .` and `openspec validate m22-wave-lifecycle --strict` pass
+- [x] 7.1 README: the coordinator tab closes after `wave finish`; `wave drop` takes a reason; failures show in a box
+- [x] 7.2 CHANGELOG under Unreleased, including the behaviour change that the coordinator tab no longer stays open
+- [x] 7.3 `go test -race ./...`, `go vet ./...`, `gofmt -l .` and `openspec validate m22-wave-lifecycle --strict` pass
