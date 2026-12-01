@@ -1147,6 +1147,16 @@ func TestBoardNotice(t *testing.T) {
 			t.Errorf("next opening: got %q, want %q", got, shown)
 		}
 	})
+	t.Run("shown in the failure box", func(t *testing.T) {
+		user := t.TempDir()
+		failed(user, 4*time.Minute+59*time.Second, proj)
+		if err := cache.AppendFailure(user, cache.Failure{Time: now.Add(-time.Minute), Project: proj, Change: "x", Step: "start", Error: "boom", Shown: true}); err != nil {
+			t.Fatal(err)
+		}
+		if got := boardNotice(nil, user, proj, now); got != shown {
+			t.Errorf("got %q, want the older unseen failure %q", got, shown)
+		}
+	})
 	t.Run("another Project's failure", func(t *testing.T) {
 		user := t.TempDir()
 		failed(user, 4*time.Minute, "/code/b")
@@ -1291,9 +1301,6 @@ func TestShown(t *testing.T) {
 	if err := shown("run", proj, "m1-board-view", busy); err != busy || len(cache.ReadFailures(user)) != 0 {
 		t.Errorf("a notice must not be logged: %v, %+v", err, cache.ReadFailures(user))
 	}
-	if _, err := cache.ReadOpened(user, proj); err == nil {
-		t.Error("a notice must not record the opening")
-	}
 	if shown("start", proj, "m1-board-view", nil) != nil || len(cache.ReadFailures(user)) != 0 {
 		t.Error("no error: nothing logged")
 	}
@@ -1302,8 +1309,11 @@ func TestShown(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 	recorded(t, user, proj, "m1-board-view", "start", boom)
-	if opened, err := cache.ReadOpened(user, proj); err != nil || opened.Before(cache.ReadFailures(user)[0].Time) {
-		t.Errorf("the opening must be recorded after the failure: %v %v", opened, err)
+	if f := cache.ReadFailures(user); len(f) != 1 || !f[0].Shown {
+		t.Errorf("the failure must be marked as shown, so the next opening skips it: %+v", f)
+	}
+	if _, err := cache.ReadOpened(user, proj); err == nil {
+		t.Error("the opening must stay as it was: an older unseen failure still shows")
 	}
 }
 

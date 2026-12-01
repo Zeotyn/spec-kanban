@@ -382,7 +382,7 @@ func boardNotice(warn error, user, proj string, now time.Time) string {
 	}
 	var last *cache.Failure
 	for _, f := range cache.ReadFailures(user) { // oldest first
-		if f.Project == proj && f.Time.After(since) {
+		if f.Project == proj && !f.Shown && f.Time.After(since) {
 			last = &f
 		}
 	}
@@ -482,27 +482,19 @@ func childEnv(env []string) []string {
 	})
 }
 
-// fail reports that step of change of proj failed with err: it logs it and shows a herdr
-// notification, since nobody reads a detached command's stderr.
+// fail reports that step of change of proj failed with err: it appends a record to the failure log,
+// ignoring a write error, and shows a herdr notification, since nobody reads a detached command's stderr.
 func fail(run herdr.Runner, step, proj, change string, err error) {
-	logFailure(step, proj, change, err)
+	_ = cache.AppendFailure(cache.UserDir(), cache.Failure{Time: time.Now(), Project: proj, Change: change, Step: step, Error: err.Error()})
 	run("notification", "show", "spec-kanban: "+step+" failed", "--body", err.Error()+"\n\nDetails: kanban failures")
 }
 
-// logFailure appends a record that step of change of proj failed with err to the failure log,
-// ignoring a write error.
-func logFailure(step, proj, change string, err error) {
-	_ = cache.AppendFailure(cache.UserDir(), cache.Failure{Time: time.Now(), Project: proj, Change: change, Step: step, Error: err.Error()})
-}
-
 // shown returns err of step of change of proj, which the Board shows in its failure box unless it
-// is a notice: such a failure is logged and the Board's opening recorded, so the next opening does
-// not show it again.
+// is a notice: such a failure is logged as shown, so no opening of the Board shows it again.
 func shown(step, proj, change string, err error) error {
 	var n board.Notice
 	if err != nil && !(errors.As(err, &n) && n.Notice()) {
-		logFailure(step, proj, change, err)
-		_ = cache.WriteOpened(cache.UserDir(), proj, time.Now())
+		_ = cache.AppendFailure(cache.UserDir(), cache.Failure{Time: time.Now(), Project: proj, Change: change, Step: step, Error: err.Error(), Shown: true})
 	}
 	return err
 }

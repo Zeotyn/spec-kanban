@@ -290,31 +290,47 @@ func Resume(change string, s herdr.Session, pane, tab string, run herdr.Runner) 
 // each settle it asks finish for the finish prompt: ok is false while the wave is not finished, and
 // text is "" when the prompt already went out another way. With a prompt it closes the coordinator's
 // pane, which closes a tab or worktree workspace with nothing else open, then hands the prompt to
-// the Main agent in pane main, else shows it as the herdr notification title. It sends no Stall.
+// the Main agent in pane main, else shows it as the herdr notification title. When the coordinator
+// goes away after the wave finished, the prompt still goes out. It sends no Stall.
 func WatchCoordinator(name, main, title string, finish func() (text string, ok bool), run herdr.Runner) {
+	text, pane := settled(name, finish, run)
+	if text == "" {
+		return
+	}
+	if pane != "" {
+		run("pane", "close", pane)
+	}
+	if !Tell(run, main, pane, text) {
+		run("notification", "show", title, "--body", text)
+	}
+}
+
+// settled waits for the settle of the coordinator name after its wave finished and returns finish's
+// prompt and the coordinator's pane, or the prompt alone once the coordinator went away.
+func settled(name string, finish func() (string, bool), run herdr.Runner) (text, pane string) {
+	gone := func() (string, string) { text, _ := finish(); return text, "" }
 	run("agent", "wait", name, "--until", "working", "--timeout", "60000") // it may have finished its turn already
 	for {
 		if _, err := run("agent", "wait", name); err != nil {
-			return // the coordinator exited, its pane was closed or herdr went away
+			return gone() // the coordinator exited, its pane was closed or herdr went away
 		}
 		a, err := getAgent(run, name)
 		if err != nil {
-			return
+			return gone()
 		}
 		if a.Status != "idle" && a.Status != "done" && a.Status != "blocked" {
 			continue // its next turn began before it was read
 		}
 		if text, ok := finish(); ok {
-			if text != "" {
-				run("pane", "close", a.Pane)
-				if !Tell(run, main, a.Pane, text) {
-					run("notification", "show", title, "--body", text)
-				}
-			}
-			return
+			return text, a.Pane
+		}
+		if b, err := getAgent(run, name); err != nil {
+			return gone()
+		} else if b.Seq != a.Seq {
+			continue // it moved on while the wave was read, maybe through wave finish
 		}
 		if _, err := run("agent", "wait", name, "--until", "working"); err != nil {
-			return
+			return gone()
 		}
 	}
 }

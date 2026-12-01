@@ -585,16 +585,20 @@ func TestWatchCoordinator(t *testing.T) {
 		want    []string
 	}{
 		{"finished at the second settle: close, then tell once", map[string][]any{wget: {"agent-get-watched.json"}, mget: {"agent-get-main.json"}, mread: {"pane-read-claude-empty.txt"}},
-			[]string{"-", "done"}, []string{wready, wsettle, wget, wworking, wsettle, wget, wclose, mget, mread, "agent prompt " + mainPane + " done"}},
+			[]string{"-", "done"}, []string{wready, wsettle, wget, wget, wworking, wsettle, wget, wclose, mget, mread, "agent prompt " + mainPane + " done"}},
 		{"no Main agent: notification", map[string][]any{wget: {"agent-get-watched.json"}, mget: {notFound}},
 			[]string{"done"}, []string{wready, wsettle, wget, wclose, mget, "notification show " + title + " --body done"}},
 		{"handed off by wave finish: nothing", map[string][]any{wget: {"agent-get-watched.json"}},
 			[]string{""}, []string{wready, wsettle, wget}},
 		{"working again when read: not asked", map[string][]any{wget: {"agent-get-watched-working.json", "agent-get-watched.json"}, wready: {}, wsettle: {"agent-get-watched.json", notFound}},
-			nil, []string{wready, wsettle, wget, wsettle}},
+			[]string{"-"}, []string{wready, wsettle, wget, wsettle}},
 		{"gone while waiting for its next turn", map[string][]any{wget: {"agent-get-watched.json"}, wworking: {notFound}},
-			[]string{"-"}, []string{wready, wsettle, wget, wworking}},
-		{"gone at once", map[string][]any{wsettle: {notFound}}, nil, []string{wready, wsettle}},
+			[]string{"-", "-"}, []string{wready, wsettle, wget, wget, wworking}},
+		{"gone at once", map[string][]any{wsettle: {notFound}}, []string{"-"}, []string{wready, wsettle}},
+		{"gone after wave finish: tell without closing", map[string][]any{wsettle: {notFound}, mget: {"agent-get-main.json"}, mread: {"pane-read-claude-empty.txt"}},
+			[]string{"done"}, []string{wready, wsettle, mget, mread, "agent prompt " + mainPane + " done"}},
+		{"moved on while checked: evaluated again", map[string][]any{wget: {"agent-get-watched.json", "agent-get-watched-later.json"}, mget: {"agent-get-main.json"}, mread: {"pane-read-claude-empty.txt"}},
+			[]string{"-", "done"}, []string{wready, wsettle, wget, wget, wsettle, wget, wclose, mget, mread, "agent prompt " + mainPane + " done"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

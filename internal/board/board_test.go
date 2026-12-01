@@ -790,6 +790,17 @@ func TestFailureBoxNarrow(t *testing.T) {
 	}
 }
 
+func TestFailureBoxTall(t *testing.T) { // a hook's 60 lines must not push the header and the title off
+	m := keys(board(t, 120, 24, fixture), "2")
+	starter(&m, errors.New("commit failed:"+strings.Repeat("\nhook output", 60)))
+	m, cmd := pressKey(m, "s")
+	v := send(m, cmd()).View()
+	if h := lipgloss.Height(v); h > 24 {
+		t.Errorf("the view is %d lines high, want at most 24:\n%s", h, v)
+	}
+	contains(t, v, "start failed", "commit failed:", "any key closes")
+}
+
 func TestFailureBoxClose(t *testing.T) {
 	m := failing(t, "2", "s", errors.New("no tab"))
 	if next, cmd := mouse(m, 30, 5, tea.MouseButtonLeft); cmd != nil || next.failed != "" || next.nav.sel[1] != 0 || next.nav.col != 1 {

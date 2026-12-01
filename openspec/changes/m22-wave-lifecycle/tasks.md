@@ -36,7 +36,7 @@
 ## 6. Logging box failures
 
 - [x] 6.1 Test first: a box failure from Start, act, resume or a wave appends one record with the right step and Change, and records the opening as seen; a notice error writes nothing
-- [x] 6.2 Extract `logFailure` from `fail` and call it from the Board's callbacks in `cmd/kanban/main.go` and `wave.go`
+- [x] 6.2 Add `shown`, which logs a box failure marked as shown, and call it from the Board's callbacks in `cmd/kanban/main.go` and `wave.go`
 
 ## 7. Docs and checks
 

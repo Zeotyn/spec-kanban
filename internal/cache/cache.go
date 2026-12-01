@@ -465,6 +465,7 @@ type Failure struct {
 	Change  string    `json:"change"`
 	Step    string    `json:"step"`
 	Error   string    `json:"error"`
+	Shown   bool      `json:"shown,omitempty"` // shown in the Board's failure box, so never again at an opening
 }
 
 // failures is the failure log, one JSON record per line, and keep how many records it keeps.

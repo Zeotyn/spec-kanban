@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/zeotyn/spec-kanban/internal/cache"
 	"github.com/zeotyn/spec-kanban/internal/config"
@@ -480,8 +479,8 @@ func TestBoardWaveFails(t *testing.T) { // before the Board closes: logged for t
 		t.Errorf("got %v, spawned %q", err, *spawned)
 	}
 	recorded(t, user, proj, "f5-bar c4-foo", "wave", err)
-	if opened, err := cache.ReadOpened(user, proj); err != nil || time.Since(opened) > time.Minute {
-		t.Errorf("the opening must be recorded so the failure is not shown again: %v %v", opened, err)
+	if f := cache.ReadFailures(user); len(f) != 1 || !f[0].Shown {
+		t.Errorf("the failure must be marked as shown: %+v", f)
 	}
 }
 
@@ -495,9 +494,12 @@ func TestWaveLaunchNotifiesOnFailure(t *testing.T) {
 		if err == nil || len(calls) != 1 || calls[0] != "notification show spec-kanban: wave failed --body unknown wave 2\n\nDetails: kanban failures" {
 			t.Errorf("got %v, calls %q", err, calls)
 		}
+		recorded(t, user, w.Project, "wave-2", "wave", err)
 	})
 	t.Run("coordinator fails: watcher recorded first, record forgotten", func(t *testing.T) {
-		_ = os.Remove(filepath.Join(user, "failures.log"))
+		if err := os.Remove(filepath.Join(user, "failures.log")); err != nil {
+			t.Fatal(err)
+		}
 		watcher := 0
 		run := func(args ...string) ([]byte, error) {
 			if args[0] == "agent" && args[1] == "start" {
@@ -516,4 +518,42 @@ func TestWaveLaunchNotifiesOnFailure(t *testing.T) {
 		}
 		recorded(t, user, w.Project, "f5-bar c4-foo", "wave", err)
 	})
+}
+
+func TestWaveLaunchClearsWatcher(t *testing.T) { // a reused pid must not pass for the watcher after it ended
+	w, sourceFor := waveFixture(t)
+	t.Setenv("KANBAN_PROJECT", w.Project)
+	run := func(args ...string) ([]byte, error) {
+		switch {
+		case args[0] == "pane" && args[1] == "read":
+			return []byte("❯ kanban-ready-n\n"), nil
+		case args[0] == "agent" && args[1] == "get":
+			return []byte(`{"result":{"agent":{"agent":"claude","agent_status":"idle","pane_id":"w3:p1"}}}`), nil
+		case args[0] == "agent" && args[1] == "wait":
+			return nil, errors.New("agent_not_found") // the coordinator is gone at once
+		}
+		return nil, nil
+	}
+	_ = waveLaunch(1, "w3:t1", run, sourceFor)
+	if got, ok := cache.FindWave(cache.UserDir(), 1, w.Project); !ok || got.Watcher != 0 {
+		t.Errorf("watcher %d left in the record", got.Watcher)
+	}
+}
+
+func TestWaveOfIsExact(t *testing.T) { // nested Projects each with a wave 1
+	user := userDir(t)
+	outer, inner := cache.Wave{Project: "/a", Number: 1, Members: []string{"x"}}, cache.Wave{Project: "/a/b", Number: 1, Members: []string{"y"}}
+	for _, w := range []cache.Wave{outer, inner} {
+		if err := cache.WriteWave(user, w); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, want := range []cache.Wave{outer, inner} {
+		if got, ok := waveOf(user, 1, want.Project); !ok || got.Project != want.Project {
+			t.Errorf("waveOf %s: got %+v, %v", want.Project, got, ok)
+		}
+	}
+	if _, ok := waveOf(user, 1, "/c"); ok {
+		t.Error("another Project: want none")
+	}
 }

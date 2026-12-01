@@ -43,17 +43,30 @@ func prepareWave(proj, mainPane string, changes []string, cfg config.Config, run
 // and watches it until its Handoff; it reports a failure with fail.
 func waveLaunch(n int, tab string, run herdr.Runner, sourceFor func(string) work.Source) error {
 	proj, user := os.Getenv("KANBAN_PROJECT"), cache.UserDir()
-	w, ok := cache.FindWave(user, n, proj)
-	err := fmt.Errorf("unknown wave %d", n)
+	w, ok := waveOf(user, n, proj)
+	err, members := fmt.Errorf("unknown wave %d", n), fmt.Sprintf("wave-%d", n)
 	if ok {
-		err = launchCoordinator(w, tab, run, sourceFor(proj))
+		err, members = launchCoordinator(w, tab, run, sourceFor(proj)), strings.Join(w.Members, " ")
 	}
 	if err != nil {
-		fail(run, "wave", proj, strings.Join(w.Members, " "), err)
+		fail(run, "wave", proj, members, err)
 		return err
 	}
 	start.WatchCoordinator(herdr.AgentName(w.Branch), w.Main, fmt.Sprintf("spec-kanban: wave %d finished", n), coordinatorFinish(user, n, proj), run)
+	if w, ok := waveOf(user, n, proj); ok && w.Watcher == os.Getpid() { // a reused pid must not pass for this watcher
+		w.Watcher = 0
+		_ = cache.WriteWave(user, w)
+	}
 	return nil
+}
+
+// waveOf returns wave n of proj recorded in the user cache dir user.
+func waveOf(user string, n int, proj string) (cache.Wave, bool) {
+	waves := cache.ReadWaves(user, proj)
+	if i := slices.IndexFunc(waves, func(w cache.Wave) bool { return w.Number == n }); i >= 0 {
+		return waves[i], true
+	}
+	return cache.Wave{}, false
 }
 
 // launchCoordinator records this process as the watcher of wave w, before its coordinator can run
@@ -202,7 +215,7 @@ func finishText(w cache.Wave, closing bool) string {
 // out, or when the record is gone.
 func coordinatorFinish(user string, n int, proj string) func() (string, bool) {
 	return func() (string, bool) {
-		w, ok := cache.FindWave(user, n, proj)
+		w, ok := waveOf(user, n, proj)
 		switch {
 		case !ok || w.HandedOff:
 			return "", true
@@ -295,8 +308,11 @@ func waveMain(cmd string, args []string) error {
 	}
 	switch cmd {
 	case "wave-launch":
+		if len(args) != 2 {
+			return usageError("wave-launch needs a wave number and a tab")
+		}
 		n, err := strconv.Atoi(args[0])
-		if len(args) != 2 || err != nil {
+		if err != nil {
 			return usageError("wave-launch needs a wave number and a tab")
 		}
 		return waveLaunch(n, args[1], herdr.Exec, sourceFor)

@@ -823,8 +823,10 @@ func (m Model) view() string {
 // box frames title, body wrapped to the box and last as the wave box and the failure box: the help's frame,
 // at most 60 cells wide or the view's width minus 4.
 func (m Model) box(title, body, last string) string {
-	text := theme.AccentBold.Render(title) + "\n\n" + body + "\n\n" + last
 	inner := max(1, min(60, m.width-4)-4) // less the frame and a space on each side
+	// fit the body's area less the frame, the title, the last line and the blank lines; failures.log has it all
+	body = lipgloss.NewStyle().Width(min(inner, lipgloss.Width(body))).MaxHeight(max(1, m.height-10)).Render(body)
+	text := theme.AccentBold.Render(title) + "\n\n" + body + "\n\n" + last
 	text = lipgloss.NewStyle().Width(min(inner, lipgloss.Width(text))).Render(text)
 	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(theme.Dim).Padding(0, 1).Render(text)
 }
