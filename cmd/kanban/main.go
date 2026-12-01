@@ -319,11 +319,42 @@ func showBoard(proj string) error {
 }
 
 // boardConfig is the Board's Config for proj with the configs in dir: S's text and Reload go through
-// cfg, which the Board's other callbacks read too. c opens the global config.json.
+// cfg, which the Board's other callbacks read too. The settings form edits the global config.json and
+// proj's Project config.
 func boardConfig(dir string, cfg *config.Config, src work.Source, proj string) board.Config {
 	return board.Config{
-		Text: func(change string) string { return startText(*cfg, change) },
-		Path: func() (string, error) { return config.File(dir, "") },
+		Text:   func(change string) string { return startText(*cfg, change) },
+		Levels: func() (config.Raw, config.Raw, string, error) { return config.Levels(dir, proj) },
+		Save: func(global, project *config.Raw) error {
+			if global != nil {
+				if err := config.Save(dir, "", *global); err != nil {
+					return err
+				}
+			}
+			if project != nil {
+				return config.Save(dir, proj, *project)
+			}
+			return nil
+		},
+		Branches: func() []string {
+			out, err := gitCLI(proj)("branch", "--format=%(refname:short)")
+			if err != nil {
+				return nil
+			}
+			var branches []string
+			for _, b := range strings.Fields(string(out)) {
+				if !strings.HasPrefix(b, "(") && !strings.HasSuffix(b, ")") { // "(HEAD detached at …)"
+					branches = append(branches, b)
+				}
+			}
+			return branches
+		},
+		Path: func(project bool) (string, error) {
+			if project {
+				return config.File(dir, proj)
+			}
+			return config.File(dir, "")
+		},
 		Reload: func() ([5]bool, board.Wave, string) {
 			c, warn := config.LoadFor(dir, proj)
 			*cfg = c
