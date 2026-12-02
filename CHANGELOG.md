@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.0 - 2026-12-02
+
 - **Behaviour change:** the coordinator's tab of a wave no longer stays open. After `kanban wave finish` the coordinator ends its turn, its pane closes, and only then does the Main agent get the finish prompt, so the wave worktree is no longer removed under a running agent. When nothing watches the coordinator any more (after a herdr or machine restart), `wave finish` sends the prompt itself and asks the Main agent to close the coordinator's pane first.
 - `kanban wave drop <N> <change> "<why>"` records why a member was dropped; the finish prompt lists each dropped member with its reason. The coordinator prompt asks for the reason at the drop instead of in a final report.
 - Board: the wave question is a box over the Board listing the marked Changes and the base. A Start, resume, Verify, Archive or wave that fails while the Board is open shows in a box until the next key or click, and is recorded in `failures.log`; short notices like a busy agent stay in the footer.
